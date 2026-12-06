@@ -1,0 +1,7 @@
+node_modules/
+.preview/
+dist/
+me.alexcarvalho.rexdeck.sdPlugin/bin/plugin.js
+me.alexcarvalho.rexdeck.sdPlugin/logs/
+me.alexcarvalho.rexdeck.sdPlugin/rex-path.txt
+me.alexcarvalho.rexdeck.sdPlugin/profiles/

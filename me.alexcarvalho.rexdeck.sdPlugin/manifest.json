@@ -1,0 +1,102 @@
+{
+  "$schema": "https://schemas.elgato.com/streamdeck/plugins/manifest.json",
+  "Name": "Rex Deck",
+  "Version": "0.1.0.0",
+  "Author": "Alexandre Carvalho",
+  "Description": "Triage and drive the agents running in Rex from a Stream Deck+.",
+  "Category": "Rex Deck",
+  "CategoryIcon": "imgs/category-icon",
+  "Icon": "imgs/plugin-icon",
+  "CodePath": "bin/plugin.js",
+  "SDKVersion": 3,
+  "Software": { "MinimumVersion": "7.1" },
+  "OS": [
+    { "Platform": "mac", "MinimumVersion": "13" }
+  ],
+  "Nodejs": { "Version": "24", "Debug": "enabled" },
+  "UUID": "me.alexcarvalho.rexdeck",
+  "URL": "https://www.superlogical.com/rex",
+  "Profiles": [
+    {
+      "Name": "profiles/Rex Deck+",
+      "DeviceType": 7,
+      "Readonly": false,
+      "DontAutoSwitchWhenInstalled": false,
+      "AutoInstall": true
+    }
+  ],
+  "Actions": [
+    {
+      "Name": "Pinned Thread",
+      "UUID": "me.alexcarvalho.rexdeck.pin",
+      "Icon": "imgs/action-icon",
+      "Tooltip": "Press to focus. Press an empty slot to pin the focused pane. Hold to unpin.",
+      "Controllers": ["Keypad"],
+      "PropertyInspectorPath": "focus-feedback.html",
+      "UserTitleEnabled": false,
+      "States": [{ "Image": "imgs/key", "TitleAlignment": "middle" }]
+    },
+    {
+      "Name": "Inbox",
+      "UUID": "me.alexcarvalho.rexdeck.attention",
+      "Icon": "imgs/action-icon",
+      "Tooltip": "Jump to the next Rex pane that is blocked, failed, or finished.",
+      "Controllers": ["Keypad"],
+      "UserTitleEnabled": false,
+      "States": [{ "Image": "imgs/key", "TitleAlignment": "middle" }]
+    },
+    {
+      "Name": "Actions",
+      "UUID": "me.alexcarvalho.rexdeck.command",
+      "Icon": "imgs/action-icon",
+      "Tooltip": "Open one-shot actions for the focused Rex pane.",
+      "Controllers": ["Keypad"],
+      "UserTitleEnabled": false,
+      "States": [{ "Image": "imgs/key", "TitleAlignment": "middle" }]
+    },
+    {
+      "Name": "Navigation",
+      "UUID": "me.alexcarvalho.rexdeck.pages",
+      "Icon": "imgs/action-icon",
+      "Controllers": ["Encoder"],
+      "Encoder": {
+        "layout": "$A0",
+        "TriggerDescription": { "Rotate": "Switch page or Inbox item", "Push": "Return to page one" }
+      },
+      "States": [{ "Image": "imgs/key" }]
+    },
+    {
+      "Name": "Inbox Dial",
+      "UUID": "me.alexcarvalho.rexdeck.attention-dial",
+      "Icon": "imgs/action-icon",
+      "Controllers": ["Encoder"],
+      "Encoder": {
+        "layout": "$A0",
+        "TriggerDescription": { "Push": "Open the selected Inbox pane in Rex" }
+      },
+      "States": [{ "Image": "imgs/key" }]
+    },
+    {
+      "Name": "Recent Threads",
+      "UUID": "me.alexcarvalho.rexdeck.thread",
+      "Icon": "imgs/action-icon",
+      "Controllers": ["Encoder"],
+      "Encoder": {
+        "layout": "$A0",
+        "TriggerDescription": { "Rotate": "Preview recent panes", "Push": "Focus previewed pane" }
+      },
+      "States": [{ "Image": "imgs/key" }]
+    },
+    {
+      "Name": "Settings",
+      "UUID": "me.alexcarvalho.rexdeck.answer",
+      "Icon": "imgs/action-icon",
+      "Controllers": ["Encoder"],
+      "Encoder": {
+        "layout": "$A0",
+        "TriggerDescription": { "Rotate": "Open, browse, or change a setting", "Push": "Open, edit, or finish" }
+      },
+      "States": [{ "Image": "imgs/key" }]
+    }
+  ]
+}
