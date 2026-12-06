@@ -2,9 +2,9 @@
 
 A Stream Deck+ panel for the agents running in [Rex](https://www.superlogical.com/rex). Pin panes to keys, see what each one is doing, jump to whatever needs you, and send common prompts without touching the keyboard.
 
-It is a port of [herdr-streamdeck](https://github.com/Pimpmuckl/herdr-streamdeck) to Rex: same layout, same keys, same dials.
+It is a port of [herdr-streamdeck](https://github.com/Pimpmuckl/herdr-streamdeck) to Rex: same layout, same keys, same dials, drawn in an 8-bit arcade style.
 
-![Rex Deck on a Stream Deck+](artifacts/device-preview-dark.png)
+![Rex Deck on a Stream Deck+: six agents, the Inbox, and the Actions key](artifacts/preview/home.png)
 
 ## Install
 
@@ -36,6 +36,10 @@ This builds the plugin, links it into Stream Deck, restarts it, and offers the *
 | Dial 3 | Preview recently focused panes; press to focus the previewed one |
 | Dial 4 | Settings: animation, focus flash, theme, and whether pressing a key brings Rex to the front. Turn to browse, press to edit, hold to exit. |
 
+| Inbox: the strip shows what the blocked agent asked | Actions for the focused pane |
+| --- | --- |
+| ![The Inbox open on a blocked agent](artifacts/preview/inbox.png) | ![The Actions keys](artifacts/preview/actions.png) |
+
 Each thread key is a small arcade cabinet: the bar on top names the program in the pane (OMP, CLAUDE-CODE), under it the pane's name, a pixel picture and word for its state, and the last thing the agent said. The frame's color is what the program reports through Rex's [Program Status Protocol](https://www.superlogical.com/rex/docs/build/program-status): blue with a running dino for working, yellow for NEEDS YOU, green for DONE, red for FAILED, grey for IDLE, and dim grey SHELL for a terminal that reports nothing. Agents such as Claude Code and omp report this on their own.
 
 Rex keeps a pane "finished" until you type in it. The deck counts it as seen once you've had it focused after it finished, and shows it as idle from then on, until it finishes again. What it has seen is kept in `~/.local/state/rex-deck/seen.json`.
@@ -52,7 +56,7 @@ The plugin runs `rex do me.alexcarvalho.rexdeck.sdPlugin/bridge/rex-bridge.lua -
 
 ```sh
 npm run check     # typecheck and tests
-npm run preview   # render artifacts/device-preview-*.svg
+npm run preview   # render artifacts/preview/*.svg and .png (needs rsvg-convert)
 npm run icons     # regenerate the dino icons (needs rsvg-convert)
 npm run install-plugin
 ```
@@ -61,7 +65,7 @@ Logs are in `me.alexcarvalho.rexdeck.sdPlugin/logs/`.
 
 ## Credits
 
-Rex Deck is built on [herdr-streamdeck](https://github.com/Pimpmuckl/herdr-streamdeck) by Jonathan Liebig and contributors, a Stream Deck+ plugin for [Herdr](https://herdr.dev). Its layout, key and touch-strip rendering, pinning, Inbox, Actions, and settings dial all come from that project; Rex Deck replaces the Herdr connection with Rex's and adds what Rex reports. The port started from commit `f09c463`. The Live page, blinking blocked keys, seen-tracking for finished agents, and the Inbox counts follow ideas from [herdr-deck](https://github.com/Toxicalleh/herdr-deck) by Toxicalleh.
+Rex Deck is built on [herdr-streamdeck](https://github.com/Pimpmuckl/herdr-streamdeck) by Jonathan Liebig and contributors, a Stream Deck+ plugin for [Herdr](https://herdr.dev). Its layout, pinning, Inbox, Actions, settings dial, and touch-strip animations all come from that project; Rex Deck replaces the Herdr connection with Rex's, adds what Rex reports, and redraws the keys in its own arcade style. The port started from commit `f09c463`. The Live page, blinking blocked keys, seen-tracking for finished agents, and the Inbox counts follow ideas from [herdr-deck](https://github.com/Toxicalleh/herdr-deck) by Toxicalleh.
 
 Theme palettes come from Herdr, under Apache 2.0. Rex is made by [Superlogical](https://www.superlogical.com/rex); this project isn't affiliated with Superlogical or Herdr.
 

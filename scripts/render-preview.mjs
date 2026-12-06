@@ -1,4 +1,5 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 
 import { keySvg, logoMarkup, stripRegionSvg } from "../.preview/render.js";
 import { themeNamed } from "../.preview/themes.js";
@@ -7,12 +8,14 @@ const dark = themeNamed("catppuccin");
 if (!dark) throw new Error("Preview theme is missing");
 const logo = logoMarkup(readFileSync("me.alexcarvalho.rexdeck.sdPlugin/imgs/rex_logo.svg", "utf8"), "#959391");
 
-mkdirSync("artifacts", { recursive: true });
-writeFileSync("artifacts/device-preview-dark.svg", cleanSvg(devicePreview(dark)));
-writeFileSync("artifacts/device-preview-command-dark.svg", cleanSvg(devicePreview(dark, "command")));
-writeFileSync("artifacts/device-preview-attention-dark.svg", cleanSvg(devicePreview(dark, "attention")));
-writeFileSync("artifacts/device-preview-stop-armed-dark.svg", cleanSvg(devicePreview(dark, "stop")));
-writeFileSync("artifacts/device-preview-page-dark.svg", cleanSvg(devicePreview(dark, "page")));
+// Each preview is written as SVG and as the PNG the README shows (needs rsvg-convert).
+const out = "artifacts/preview";
+rmSync(out, { recursive: true, force: true });
+mkdirSync(out, { recursive: true });
+for (const [name, mode] of [["home", "dashboard"], ["actions", "command"], ["stop-armed", "stop"], ["inbox", "attention"], ["pages", "page"]]) {
+  writeFileSync(`${out}/${name}.svg`, cleanSvg(devicePreview(dark, mode)));
+  execFileSync("rsvg-convert", ["-w", "1000", `${out}/${name}.svg`, "-o", `${out}/${name}.png`]);
+}
 
 function devicePreview(activeTheme, mode = "dashboard") {
   const tally = [{ status: "blocked", count: 2 }, { status: "done", count: 1 }, { status: "working", count: 2 }];
@@ -38,7 +41,7 @@ function devicePreview(activeTheme, mode = "dashboard") {
   ];
   const keys = (["command", "stop"].includes(mode) ? commandKeys : dashboardKeys).map((view) => keySvg(view, activeTheme));
   const strip = mode === "attention"
-    ? { kind: "attention", heading: "NEEDS APPROVAL", status: "blocked", label: "api-rewrite", position: "1 / 2", focused: true }
+    ? { kind: "attention", heading: "NEEDS APPROVAL", status: "blocked", label: "bytes-bolts", position: "1 / 3", focused: false, message: "Approve rm -rf build?" }
     : mode === "page"
       ? { kind: "page", name: "Page 1", position: "PINNED 1 / 3", logo,
           slots: ["working", "done", "blocked", null, "idle", "error"] }
