@@ -17,6 +17,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import {
   adjustMotionScale,
   adjustMotionSpeed,
+  type AgentStatus,
   attentionBlocks,
   blockedLabel,
   type BlockSnapshot,
@@ -25,13 +26,19 @@ import {
   commandIntent,
   type DeckSettings,
   interruptKey,
+  LIVE_PAGE,
   MOTION_BASE_SPEED,
   navigatePages,
   normalizeSettings,
+  pageSlots,
+  type Pin,
+  type PinPage,
   RecentBlockHistory,
   type ResolvedThemeSnapshot,
   resolvePin,
+  type RexSnapshot,
   slotForCoordinates,
+  type SlotView,
   visiblePageCount,
   type WorkingMotion,
   wrappedIndex
@@ -66,6 +73,7 @@ const rex = new RexBridge({
 let theme: ResolvedThemeSnapshot | null = themeNamed(DEFAULT_THEME) ?? null;
 const transientKeyFeedback = new Set<string>();
 const transientDialFeedback = new Set<string>();
+const lastKeyImage = new Map<string, string>();
 const motionVariants = [
   { id: "darken", name: "DARK" },
   { id: "lighten", name: "LIGHT" },
@@ -374,10 +382,73 @@ const inbox = new InboxState();
 const strip = new StripState();
 const settingsMenu = new SettingsMenuState();
 const recent = new RecentBlockHistory();
+
+const BLINK_MS = 700;
+
+/** Blocked agents blink on their keys until you look at them. */
+class BlinkState {
+  on = false;
+  private timer: NodeJS.Timeout | undefined;
+  private readonly listeners = new Set<Listener>();
+
+  update(snapshot: RexSnapshot | null): void {
+    const wanted = snapshot?.blocks.some((block) => block.status === "blocked" && !block.focused) ?? false;
+    if (wanted && !this.timer) {
+      this.timer = setInterval(() => {
+        this.on = !this.on;
+        this.emit();
+      }, BLINK_MS);
+    } else if (!wanted && this.timer) {
+      clearInterval(this.timer);
+      this.timer = undefined;
+      this.on = false;
+      this.emit();
+    }
+  }
+
+  subscribe(listener: Listener): void {
+    this.listeners.add(listener);
+  }
+
+  private emit(): void {
+    for (const listener of this.listeners) listener();
+  }
+}
+
+const blink = new BlinkState();
+
+function slotView(settings: DeckSettings, slot: number): SlotView {
+  return pageSlots(settings, rex.snapshot, recent.blocks(rex.snapshot))[slot];
+}
+
+/** The page pins go on: the current page, or Page 1 while the Live page shows. */
+function pinnedPage(settings: DeckSettings): PinPage {
+  return settings.pages[Math.max(0, settings.pageIndex)];
+}
+
+function pageName(settings: DeckSettings): string {
+  return settings.pageIndex === LIVE_PAGE ? "Live" : settings.pages[settings.pageIndex].name;
+}
+
+/** What a thread key shows for a pin and the block it resolves to. */
+function threadKey(slot: number, pin: Pin | null, block: BlockSnapshot | undefined) {
+  const identity = blockIdentity(block, rex.snapshot, pin?.label ?? block?.block_id ?? "");
+  return {
+    label: identity.primary,
+    slot,
+    status: block?.status ?? (pin ? "offline" as const : undefined),
+    app: block?.app,
+    note: block?.message ?? identity.context,
+    selected: Boolean(block?.focused),
+    empty: !pin && !block
+  };
+}
+
 let startupLogged = false;
 rex.subscribe(() => {
   recent.observe(rex.snapshot);
   if (strip.recentBlockId && !recent.blocks(rex.snapshot).some((block) => block.block_id === strip.recentBlockId)) strip.showIdle();
+  blink.update(rex.snapshot);
   void logStartupState();
 });
 deck.subscribe(() => void logStartupState());
@@ -386,6 +457,10 @@ rex.subscribePinRequests((block) => {
   inbox.cancel();
   strip.showIdle();
   pinChooser.enter(block);
+  // The Live page fills itself, so pins go on Page 1.
+  void deck.update((settings) => {
+    if (settings.pageIndex === LIVE_PAGE) settings.pageIndex = 0;
+  });
 });
 
 @action({ UUID: "me.alexcarvalho.rexdeck.pin" })
@@ -400,6 +475,7 @@ class PinnedThreadAction extends SingletonAction {
   constructor() {
     super();
     rex.subscribe(() => void this.renderAll());
+    blink.subscribe(() => void this.renderAll());
     deck.subscribe(() => void this.renderAll());
     command.subscribe(() => void this.renderAll());
     pinChooser.subscribe(() => void this.renderAll());
@@ -408,6 +484,7 @@ class PinnedThreadAction extends SingletonAction {
   }
 
   override onWillAppear(event: WillAppearEvent): Promise<void> | void {
+    lastKeyImage.delete(event.action.id);
     if (event.action.isKey()) return this.render(event.action);
   }
 
@@ -457,15 +534,17 @@ class PinnedThreadAction extends SingletonAction {
         }
       } else {
         const settings = await deck.get();
-        const pin = settings.pages[settings.pageIndex].pins[slot];
-        if (!pin) {
+        const { pin, block } = slotView(settings, slot);
+        if (!pin && settings.pageIndex !== LIVE_PAGE) {
           const change = await this.togglePin(slot);
           if (change) await this.render(event.action);
           else await showKeyError(event.action, "NO THREAD", "FOCUS REX", slot, () => this.render(event.action));
           return;
         }
-        const block = resolvePin(pin, rex.snapshot);
-        if (!block) return showKeyError(event.action, "OFFLINE", "THREAD LOST", slot, () => this.render(event.action));
+        if (!block) {
+          if (pin) await showKeyError(event.action, "OFFLINE", "THREAD LOST", slot, () => this.render(event.action));
+          return;
+        }
         await rex.focusBlock(block.block_id, settings.raiseApp);
         if (settings.focusFeedback) await showKeySuccess(event.action, "FOCUSED", () => this.render(event.action));
         else await this.render(event.action);
@@ -487,9 +566,9 @@ class PinnedThreadAction extends SingletonAction {
   private async pinSelected(slot: number): Promise<boolean> {
     const block = pinChooser.block;
     const settings = await deck.get();
-    if (!block || settings.pages[settings.pageIndex].pins[slot]) return false;
+    if (!block || pinnedPage(settings).pins[slot]) return false;
     await deck.update((settings) => {
-      settings.pages[settings.pageIndex].pins[slot] = {
+      pinnedPage(settings).pins[slot] = {
         blockId: block.block_id,
         label: blockIdentity(block, rex.snapshot, block.block_id).primary
       };
@@ -501,6 +580,7 @@ class PinnedThreadAction extends SingletonAction {
   private async togglePin(slot: number): Promise<"pinned" | "unpinned" | null> {
     const focused = rex.snapshot?.blocks.find((block) => block.block_id === rex.snapshot?.focused_block_id);
     const settings = await deck.get();
+    if (settings.pageIndex === LIVE_PAGE) return null;
     const change = settings.pages[settings.pageIndex].pins[slot] ? "unpinned" : "pinned";
     if (change === "pinned" && !focused) return null;
     await deck.update((settings) => {
@@ -521,7 +601,7 @@ class PinnedThreadAction extends SingletonAction {
     transientKeyFeedback.add(action.id);
     try {
       const settings = await deck.get();
-      if (!settings.pages[settings.pageIndex].pins[slot]) return;
+      if (settings.pageIndex === LIVE_PAGE || !settings.pages[settings.pageIndex].pins[slot]) return;
       await deck.update((settings) => {
         settings.pages[settings.pageIndex].pins[slot] = null;
       });
@@ -565,7 +645,7 @@ class PinnedThreadAction extends SingletonAction {
     const settings = await deck.get();
     if (transientKeyFeedback.has(action.id)) return;
     if (pinChooser.block) {
-      const occupied = settings.pages[settings.pageIndex].pins[slot];
+      const occupied = pinnedPage(settings).pins[slot];
       return renderKey(action, keySvg({
         label: occupied ? "OCCUPIED" : "PIN HERE",
         context: `SLOT ${slot + 1}`,
@@ -580,25 +660,18 @@ class PinnedThreadAction extends SingletonAction {
       const target = rex.snapshot?.blocks.find((block) => block.block_id === command.targetBlockId);
       const details = ["PROMPT", "PROMPT", "PROMPT", "REX", "", interruptKey(target) === "escape" ? "ESC" : "CTRL+C"];
       const armed = slot === 5 && command.stopArmed;
-      const label = armed ? "STOP AGAIN" : labels[slot];
       return renderKey(action, keySvg({
-        label,
-        detail: armed ? "PRESS AGAIN" : details[slot],
+        label: armed ? "STOP AGAIN" : labels[slot],
+        context: armed ? "PRESS AGAIN" : details[slot],
         slot,
         danger: armed
       }, theme));
     }
-    const pin = settings.pages[settings.pageIndex].pins[slot];
-    const block = resolvePin(pin, rex.snapshot);
-    const identity = blockIdentity(block, rex.snapshot, pin?.label || "");
-    const detail = !pin ? undefined : !block ? "OFFLINE" : block.status === "blocked" ? "NEEDS YOU" : block.status === "error" ? "FAILED" : undefined;
+    const { pin, block } = slotView(settings, slot);
+    if (!pin && !block && settings.pageIndex === LIVE_PAGE) return renderKey(action, keySvg({ label: "", blank: true }, theme));
     return renderKey(action, keySvg({
-      label: identity.primary,
-      detail,
-      slot,
-      status: pin ? block?.status ?? "offline" : undefined,
-      selected: Boolean(block?.focused),
-      empty: !pin
+      ...threadKey(slot, pin, block),
+      flash: blink.on && block?.status === "blocked" && !block.focused
     }, theme));
   }
 
@@ -621,24 +694,19 @@ class PinnedThreadAction extends SingletonAction {
       const now = performance.now();
       this.animationFrame = (this.animationFrame + (now - this.animationAt) / KEY_ANIMATION_MS * settings.motionSpeed / MOTION_BASE_SPEED) % MOTION_CYCLE_FRAMES;
       this.animationAt = now;
-      const page = settings.pages[settings.pageIndex];
       await Promise.all(this.actions.toArray().flatMap((item) => {
         if (!item.isKey() || transientKeyFeedback.has(item.id) || this.downKeys.has(item.id)) return [];
         const slot = keySlot(item);
-        const pin = slot === null ? null : page.pins[slot];
-        const block = resolvePin(pin, rex.snapshot);
-        if (slot === null || !pin || block?.status !== "working") return [];
-        const identity = blockIdentity(block, rex.snapshot, pin.label);
-        return [item.setImage(svgImage(keySvg({
-          label: identity.primary,
-          slot,
-          status: "working",
-          selected: block.focused,
+        const view = slot === null ? undefined : slotView(settings, slot);
+        const block = view?.block;
+        if (slot === null || block?.status !== "working") return [];
+        return [renderKey(item, keySvg({
+          ...threadKey(slot, view?.pin ?? null, block),
           workingFrame: this.animationFrame,
           workingMotion: settings.workingMotion,
           workingWidth: settings.motionWidth,
           workingIntensity: settings.motionIntensity
-        }, theme)))];
+        }, theme))];
       }));
     } finally {
       this.keyAnimationBusy = false;
@@ -675,10 +743,12 @@ class AttentionAction extends SingletonAction {
   constructor() {
     super();
     rex.subscribe(() => void this.renderAll());
+    blink.subscribe(() => void this.renderAll());
     inbox.subscribe(() => void this.renderAll());
   }
 
   override onWillAppear(event: WillAppearEvent): Promise<void> | void {
+    lastKeyImage.delete(event.action.id);
     if (event.action.isKey()) return this.render(event.action);
   }
 
@@ -714,10 +784,18 @@ class AttentionAction extends SingletonAction {
   private render(action: KeyAction): Promise<void> {
     if (transientKeyFeedback.has(action.id)) return Promise.resolve();
     const queue = attentionBlocks(rex.snapshot);
+    const blocks = rex.snapshot?.blocks ?? [];
+    const count = (...statuses: AgentStatus[]) => blocks.filter((block) => statuses.includes(block.status)).length;
     return renderKey(action, keySvg({
       label: "INBOX",
-      count: queue.length || undefined,
-      status: queue[0]?.status
+      count: queue.length,
+      status: queue[0]?.status,
+      tally: [
+        { status: "blocked", count: count("blocked", "error") },
+        { status: "done", count: count("done") },
+        { status: "working", count: count("working") }
+      ],
+      flash: blink.on && queue.some((block) => block.status === "blocked" && !block.focused)
     }, theme));
   }
 
@@ -739,6 +817,7 @@ class CommandAction extends SingletonAction {
   }
 
   override onWillAppear(event: WillAppearEvent): Promise<void> | void {
+    lastKeyImage.delete(event.action.id);
     if (event.action.isKey()) return this.render(event.action);
   }
 
@@ -776,7 +855,7 @@ class CommandAction extends SingletonAction {
     }
     if (inbox.active) return renderKey(action, keySvg({ label: "BACK", context: "INBOX", detail: "RETURN" }, theme));
     if (command.active) return renderKey(action, keySvg({ label: "BACK" }, theme));
-    return renderKey(action, keySvg({ label: "ACTIONS" }, theme));
+    return renderKey(action, keySvg({ label: "PRESS START", context: "ACTIONS" }, theme));
   }
 
   private async renderAll(): Promise<void> {
@@ -1046,20 +1125,18 @@ async function renderStrip(action: DialAction, region: number): Promise<void> {
           status: block.status,
           label: blockIdentity(block, snapshot, "THREAD").primary,
           position: `${index + 1} / ${queue.length}`,
-          focused: block.block_id === snapshot?.focused_block_id
+          focused: block.block_id === snapshot?.focused_block_id,
+          ...(block.message ? { message: block.message } : {})
         }
       : { kind: "clear" };
   } else if (command.active) {
     view = { kind: "command", label: command.targetLabel };
   } else if (strip.takeover === "page") {
-    const page = settings.pages[settings.pageIndex];
     view = {
       kind: "page",
-      name: page.name,
-      position: `${settings.pageIndex + 1} / ${visiblePageCount(settings)}`,
-      slots: page.pins.map((pin) => pin
-        ? resolvePin(pin, snapshot)?.status ?? "offline"
-        : null),
+      name: pageName(settings),
+      position: settings.pageIndex === LIVE_PAGE ? "LIVE" : `PINNED · ${settings.pageIndex + 1} / ${visiblePageCount(settings)}`,
+      slots: pageSlots(settings, snapshot, recent.blocks(snapshot)).map(({ pin, block }) => block?.status ?? (pin ? "offline" : null)),
       ...baseline
     };
   } else if (strip.takeover === "recent") {
@@ -1067,15 +1144,19 @@ async function renderStrip(action: DialAction, region: number): Promise<void> {
     const block = blocks.find((block) => block.block_id === strip.recentBlockId);
     const identity = blockIdentity(block, snapshot, "THREAD");
     view = block
-      ? { kind: "recent", label: identity.primary, context: identity.context, position: `${blocks.indexOf(block) + 1} / ${blocks.length}` }
-      : { kind: "idle", ...baseline, page: settings.pages[settings.pageIndex].name, label: "NO THREAD", status: snapshot ? "idle" : "offline", frame: strip.idleFrame };
+      ? {
+          kind: "recent",
+          label: identity.primary,
+          context: block.message ?? identity.context,
+          position: `${blocks.indexOf(block) + 1} / ${blocks.length}`
+        }
+      : { kind: "idle", ...baseline, page: pageName(settings), label: "NO THREAD", status: snapshot ? "idle" : "offline", frame: strip.idleFrame };
   } else {
     const focused = currentBlock(snapshot?.blocks ?? [], snapshot?.focused_block_id);
-    const page = settings.pages[settings.pageIndex];
     view = {
       kind: "idle",
       ...baseline,
-      page: page.name,
+      page: pageName(settings),
       label: focused ? blockIdentity(focused, snapshot, focused.block_id).primary : "NO THREAD",
       status: focused?.status ?? (snapshot ? "idle" : "offline"),
       frame: strip.idleFrame,
@@ -1212,8 +1293,12 @@ function keySlot(action: KeyAction): number | null {
   return coordinates ? slotForCoordinates(coordinates.column, coordinates.row) : null;
 }
 
+/** Stream Deck redraws a key on every setImage, so unchanged images aren't sent again. */
 async function renderKey(action: KeyAction, image: string): Promise<void> {
-  await Promise.all([action.setImage(svgImage(image)), action.setTitle()]);
+  const data = svgImage(image);
+  if (lastKeyImage.get(action.id) === data) return;
+  lastKeyImage.set(action.id, data);
+  await Promise.all([action.setImage(data), action.setTitle()]);
 }
 
 function svgImage(svg: string): string {
@@ -1257,6 +1342,7 @@ async function logStartupState(): Promise<void> {
 
 async function replayDeck(reason: string): Promise<void> {
   try {
+    lastKeyImage.clear();
     await deck.reload();
     streamDeck.logger.info(`Deck state reloaded after ${reason}`);
   } catch (error) {

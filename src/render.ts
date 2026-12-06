@@ -1,18 +1,37 @@
 import { MOTION_BASE_WIDTH, type AgentStatus, type BlockSnapshot, type ResolvedThemeSnapshot, type WorkingMotion } from "./model.js";
+import {
+  DINO_WIDTH,
+  dinoRows,
+  PIXEL_FONT_HEIGHT,
+  pixelText,
+  sprite,
+  STATE_GLYPH_SIZE,
+  STATE_GLYPHS,
+  steppedFrame
+} from "./pixel.js";
 
 const graphemeSegmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 const monoFont = `font-family="Consolas" font-weight="700"`;
 
 export const MOTION_CYCLE_FRAMES = 21;
 
+type KeyStatus = AgentStatus | "offline";
+
 type KeyView = {
   label: string;
   blank?: boolean;
+  /** A count key, such as Inbox: a big number with `label` in the marquee. */
   count?: number;
+  /** The marquee of a text key, such as "PROMPT" over CONTINUE. */
   context?: string;
+  /** The line under a text key's label. */
   detail?: string;
   slot?: number;
-  status?: AgentStatus | "offline";
+  status?: KeyStatus;
+  /** The program in the pane, shown in a thread key's marquee. */
+  app?: string;
+  /** A thread key's bottom line: what the agent said, or its title. */
+  note?: string;
   selected?: boolean;
   empty?: boolean;
   danger?: boolean;
@@ -21,6 +40,10 @@ type KeyView = {
   workingMotion?: WorkingMotion;
   workingWidth?: number;
   workingIntensity?: number;
+  /** Second frame of the blocked blink: the key fills with its status color. */
+  flash?: boolean;
+  /** Small per-status counts under a count key's number. */
+  tally?: ReadonlyArray<{ status: AgentStatus; count: number }>;
 };
 
 export type StripView = (
@@ -35,59 +58,122 @@ export type StripView = (
       dinoRoars?: ReadonlyArray<{ frame: number; count: number }>;
     }
   | { kind: "page"; name: string; position: string; logo: string; slots: Array<AgentStatus | "offline" | null> }
-  | { kind: "attention"; heading: string; status: AgentStatus; label: string; position: string; focused: boolean }
+  | { kind: "attention"; heading: string; status: AgentStatus; label: string; position: string; focused: boolean; message?: string }
   | { kind: "recent"; label: string; context?: string; position: string }
   | { kind: "clear" }
   | { kind: "command"; label: string }
   | { kind: "settings"; editing: boolean; name: string; value: string; position: string }
 ) & { timeout?: number };
 
+const KEY = 144;
+const FRAME = steppedFrame(KEY, 4, 6);
+const MARQUEE = { x: 8, y: 8, width: 128, height: 20 };
+const MARQUEE_SCALE = 1.6;
+const DARK = "#0b0b12";
+const STATUS_WORDS: Record<KeyStatus, string> = {
+  working: "WORKING", blocked: "NEEDS YOU", done: "DONE", error: "FAILED", idle: "IDLE", unknown: "SHELL", offline: "OFFLINE"
+};
+
+/** The Arcade look: a glowing 8-bit frame, a marquee bar on top, pixel glyphs and words. */
 export function keySvg(view: KeyView, theme?: ResolvedThemeSnapshot | null): string {
-  if (view.blank) return `<svg xmlns="http://www.w3.org/2000/svg" width="144" height="144" viewBox="0 0 144 144"><rect width="144" height="144" fill="#000000"/></svg>`;
+  if (view.blank) return svgKey(`<rect width="${KEY}" height="${KEY}" fill="#000000"/>`);
   const palette = theme?.palette;
-  const feedbackColor = view.feedback === "success" ? palette ? oledColor(palette.green) : "#ffffff" : null;
-  const text = feedbackColor ? "#000000" : palette && view.danger ? oledColor(palette.red) : oledForeground(theme, "text");
-  const subtext = feedbackColor ? "#000000" : oledForeground(theme, "subtext");
-  const statusVisual = feedbackColor ? null : statusAppearance(view.status, theme);
-  const labelColumns = displayWidth(view.label.trim() || "EMPTY") > 24 ? 12 : 8;
-  let lines = splitLabel(view.label, labelColumns);
-  if (labelColumns < 12 && lines.length === 3 && displayWidth(lines[2]) <= 3) {
-    const balanced = splitLabel(view.label, 12);
-    if (balanced.length === 2 && labelFontSize(balanced) >= 20) lines = balanced;
+  const text = oledForeground(theme, "text");
+  const subtext = oledForeground(theme, "subtext");
+  const red = palette ? oledColor(palette.red) : "#ffffff";
+  const tone = view.feedback === "success"
+    ? palette ? oledColor(palette.green) : "#ffffff"
+    : view.danger
+      ? red
+      : view.empty
+        ? subtext
+        : statusAppearance(view.status, theme)?.color ?? (view.count !== undefined ? subtext : palette ? oledColor(palette.mauve, 3) : "#ffffff");
+  const filled = view.feedback === "success" || (view.flash === true && view.status !== undefined);
+  const dim = !filled && (view.empty === true || view.status === "idle" || view.status === "unknown" || view.count === 0);
+  const ink = filled ? DARK : text;
+  const inkSoft = filled ? DARK : subtext;
+  const accent = filled ? DARK : tone;
+
+  const tile = filled
+    ? `<path d="${FRAME.path}" fill="${tone}"/>`
+    : `<defs><radialGradient id="tint" cx="50%" cy="0%" r="110%"><stop offset="0" stop-color="${tone}" stop-opacity="${dim ? 0.16 : 0.4}"/><stop offset="1" stop-color="${tone}" stop-opacity="0"/></radialGradient></defs>
+    <path d="${FRAME.path}" fill="${DARK}"/><path d="${FRAME.path}" fill="url(#tint)"/>
+    <path d="${FRAME.path}" fill="none" stroke="${tone}" stroke-width="10" stroke-opacity="${dim ? 0.05 : 0.1}"/>
+    <path d="${FRAME.path}" fill="none" stroke="${tone}" stroke-width="${view.danger ? 6 : 4}" stroke-opacity="${dim ? 0.45 : 0.95}"/>`;
+
+  let body: string;
+  let marqueeText: string;
+  if (view.count !== undefined) {
+    marqueeText = view.label;
+    body = `${pixelText(String(view.count), KEY / 2, 40, 7, view.count ? accent : inkSoft)}${tallyRow(view.tally, filled ? DARK : undefined, theme)}`;
+  } else if (view.status !== undefined || view.empty) {
+    marqueeText = view.empty ? `SLOT ${(view.slot ?? 0) + 1}` : view.app || "REX";
+    const status: KeyStatus = view.status ?? "idle";
+    const glyph = view.status === "working"
+      ? sprite(dinoRows(Math.floor((view.workingFrame ?? 0) / 2)), (KEY - DINO_WIDTH * 2.2) / 2, 56, 2.2, accent)
+      : sprite(STATE_GLYPHS[view.empty ? "empty" : status], (KEY - STATE_GLYPH_SIZE * 3) / 2, 58, 3, accent);
+    const word = view.empty ? "PIN" : STATUS_WORDS[status];
+    const note = view.note
+      ? `<text x="72" y="131" ${monoFont} font-size="12" fill="${inkSoft}" text-anchor="middle">${escapeXml(truncate(view.note, 17))}</text>`
+      : "";
+    body = `${view.empty ? "" : threadLabel(view.label, ink)}${glyph}${pixelText(word, KEY / 2, 104, 2, accent)}${note}`;
+  } else {
+    marqueeText = view.context ?? "";
+    body = textKeyBody(view.label, view.detail, view.danger && !filled ? red : ink, inkSoft);
   }
-  const labelSize = labelFontSize(lines);
-  const labelTracking = Math.max(...lines.map(displayWidth)) >= 9 ? ' letter-spacing="-0.04em"' : "";
-  const outlineColor = view.danger
-    ? palette ? oledColor(palette.red) : "#ffffff"
-    : statusVisual?.color;
-  const slot = view.empty && view.slot !== undefined
-    ? `<text x="16" y="32" ${monoFont} font-size="26" fill="${subtext}">${view.slot + 1}</text>`
+
+  const marquee = `<rect x="${MARQUEE.x}" y="${MARQUEE.y}" width="${MARQUEE.width}" height="${MARQUEE.height}" fill="${filled ? DARK : tone}" fill-opacity="${filled ? 1 : dim ? 0.35 : 0.9}"/>
+    ${pixelText(fitMarquee(marqueeText), KEY / 2, MARQUEE.y + (MARQUEE.height - PIXEL_FONT_HEIGHT * MARQUEE_SCALE) / 2, MARQUEE_SCALE, filled ? tone : DARK)}`;
+  const selection = view.selected && !filled
+    ? `${pixelText(">", 12, 12.4, MARQUEE_SCALE, DARK, "start")}${pixelText("<", 132, 12.4, MARQUEE_SCALE, DARK, "end")}`
     : "";
-  const selection = view.selected && !feedbackColor
-    ? `<rect x="11" y="11" width="122" height="122" rx="11" fill="none" stroke="${outlineColor ?? oledForeground(theme, "text")}" stroke-width="3"/>`
-    : "";
-  const outline = outlineColor
-    ? `<rect ${keyOutlineGeometry()} fill="none" stroke="${outlineColor}" stroke-width="${view.danger ? 7 : statusVisual?.width ?? 5}"${statusVisual?.dash ? ` stroke-dasharray="${statusVisual.dash}"` : ""}/>`
-    : "";
-  const workingHighlight = workingAnimation(view, theme);
-  const empty = view.empty ? `<path d="M57 76H87M72 61V91" stroke="${subtext}" stroke-width="6" stroke-linecap="round"/>` : "";
-  const footerValue = (view.detail || view.context)?.replaceAll(" › ", " · ");
-  const footer = footerValue
-    ? `<text x="72" y="130" ${monoFont} font-size="18" fill="${subtext}" text-anchor="middle" letter-spacing=".1">${escapeXml(compactContext(footerValue.toUpperCase(), 12))}</text>`
-    : "";
-  const labelY = lines.length === 1 ? 84 : lines.length === 2 ? 64 : 47;
-  const label = view.empty ? "" : view.count === undefined
-    ? lines.map((line, index) =>
-        `<text x="72" y="${labelY + index * 29}" ${monoFont} font-size="${labelSize}" fill="${text}" text-anchor="middle"${labelTracking}>${escapeXml(line)}</text>`
-      ).join("")
-    : `<text x="72" y="36" ${monoFont} font-size="22" fill="${text}" text-anchor="middle">${escapeXml(view.label.toUpperCase())}</text>
-      <text x="72" y="116" ${monoFont} font-size="72" fill="${statusVisual?.color ?? text}" text-anchor="middle">${view.count}</text>`;
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="144" height="144" viewBox="0 0 144 144">
-    <rect width="144" height="144" fill="${feedbackColor ?? "#000000"}"/>
-    ${selection}${outline}${workingHighlight}${slot}
-    ${label}
-    ${footer}${empty}
-  </svg>`;
+  return svgKey(`<rect width="${KEY}" height="${KEY}" fill="#000000"/>${tile}${workingAnimation(view, theme)}${marquee}${selection}${body}`);
+}
+
+function svgKey(body: string): string {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${KEY}" height="${KEY}" viewBox="0 0 ${KEY} ${KEY}">${body}</svg>`;
+}
+
+/** The marquee holds 13 pixel characters; letters the pixel font lacks are dropped. */
+function fitMarquee(value: string): string {
+  const plain = value.toUpperCase().replace(/[^A-Z0-9 .!?<>/:+%_-]/g, "").trim();
+  return plain.length > 13 ? `${plain.slice(0, 12)}.` : plain;
+}
+
+/** A thread key's name: one line, smaller for longer names, cut at 13 characters. */
+function threadLabel(label: string, fill: string): string {
+  const name = label.toUpperCase();
+  const size = displayWidth(name) <= 10 ? 16 : 14;
+  return `<text x="72" y="48" ${monoFont} font-size="${size}" fill="${fill}" text-anchor="middle">${escapeXml(truncate(name, 13))}</text>`;
+}
+
+/** A key that is only words, such as CONTINUE or PIN HERE: the label wrapped big, a pixel line under it. */
+function textKeyBody(label: string, detail: string | undefined, fill: string, soft: string): string {
+  const columns = displayWidth(label.trim() || "EMPTY") > 24 ? 12 : 9;
+  const lines = splitLabel(label, columns);
+  const size = Math.min(22, labelFontSize(lines));
+  const middle = detail ? 66 : 74;
+  const first = middle - ((lines.length - 1) * 26) / 2 + size / 3;
+  const text = lines.map((line, index) =>
+    `<text x="72" y="${(first + index * 26).toFixed(1)}" ${monoFont} font-size="${size}" fill="${fill}" text-anchor="middle">${escapeXml(line)}</text>`
+  ).join("");
+  return `${text}${detail ? pixelText(fitMarquee(detail), KEY / 2, 116, MARQUEE_SCALE, soft) : ""}`;
+}
+
+/** Pixel squares with counts along the bottom of a count key, such as blocked, done, and working. */
+function tallyRow(
+  tally: ReadonlyArray<{ status: AgentStatus; count: number }> | undefined,
+  inverted: string | undefined,
+  theme?: ResolvedThemeSnapshot | null
+): string {
+  if (!tally) return "";
+  const subtext = inverted ?? oledForeground(theme, "subtext");
+  return tally.map(({ status, count }, index) => {
+    const x = 24 + index * 38;
+    const color = inverted ?? statusAppearance(status, theme)?.color ?? subtext;
+    const square = `<rect x="${x}" y="120" width="8" height="8" fill="${color}"${count ? "" : ' fill-opacity=".35"'}/>`;
+    return `${square}${pixelText(String(count), x + 12, 119, MARQUEE_SCALE, count ? inverted ?? oledForeground(theme, "text") : subtext, "start")}`;
+  }).join("");
 }
 
 export function dialSvg(
@@ -125,48 +211,45 @@ export function stripRegionSvg(
       content = idleStrip(view, theme);
       break;
     case "page":
-      content = `<rect width="6" height="100" fill="${accent}"/>
-        <text x="28" y="27" ${monoFont} font-size="19" fill="${subtext}">${escapeXml(`PINNED · ${view.position}`)}</text>
+      content = `${stripWash(accent)}${stripHeading(view.position, 28, subtext)}
         <text x="28" y="74" ${monoFont} font-size="44" fill="${text}">${escapeXml(truncate(view.name, 13))}</text>
         ${pageStatusMap(view.slots, theme)}
         ${stripLogo(view.logo)}`;
       break;
     case "attention": {
       const tone = statusAppearance(view.status, theme)?.color ?? yellow;
-      content = `<rect width="6" height="100" fill="${tone}"/>
-        <text x="28" y="27" ${monoFont} font-size="19" fill="${tone}">${escapeXml(view.heading)}</text>
-        <text x="28" y="70" ${monoFont} font-size="42" fill="${text}">${escapeXml(truncate(view.label, 16))}</text>
-        <text x="772" y="27" ${monoFont} font-size="19" fill="${subtext}" text-anchor="end">${escapeXml(view.position)}</text>
-        <text x="772" y="70" ${monoFont} font-size="21" fill="${text}" text-anchor="end">${view.focused ? "OPEN IN REX" : "PRESS DIAL 2"}</text>`;
+      content = `${stripWash(tone)}${stripHeading(view.heading, 28, tone)}
+        <text x="28" y="74" ${monoFont} font-size="42" fill="${text}">${escapeXml(truncate(view.label, 16))}</text>
+        ${stripHeading(view.position, 772, subtext, "end")}
+        ${view.message ? `<text x="772" y="54" ${monoFont} font-size="18" fill="${subtext}" text-anchor="end">${escapeXml(truncate(view.message, 30))}</text>` : ""}
+        <text x="772" y="80" ${monoFont} font-size="21" fill="${text}" text-anchor="end">${view.focused ? "OPEN IN REX" : "PRESS DIAL 2"}</text>`;
       break;
     }
     case "recent":
-      content = `<rect width="6" height="100" fill="${accent}"/>
-        <text x="28" y="27" ${monoFont} font-size="19" fill="${accent}">RECENT THREAD</text>
-        <text x="28" y="70" ${monoFont} font-size="42" fill="${text}">${escapeXml(truncate(view.label, 18))}</text>
-        <text x="772" y="27" ${monoFont} font-size="19" fill="${subtext}" text-anchor="end">${escapeXml(view.position)}</text>
-        <text x="772" y="54" ${monoFont} font-size="18" fill="${subtext}" text-anchor="end">${escapeXml(truncate(view.context ?? "", 20))}</text>
-        <text x="772" y="78" ${monoFont} font-size="21" fill="${text}" text-anchor="end">PRESS DIAL 3</text>`;
+      content = `${stripWash(accent)}${stripHeading("RECENT THREAD", 28, accent)}
+        <text x="28" y="74" ${monoFont} font-size="42" fill="${text}">${escapeXml(truncate(view.label, 18))}</text>
+        ${stripHeading(view.position, 772, subtext, "end")}
+        <text x="772" y="56" ${monoFont} font-size="18" fill="${subtext}" text-anchor="end">${escapeXml(truncate(view.context ?? "", 20))}</text>
+        <text x="772" y="80" ${monoFont} font-size="21" fill="${text}" text-anchor="end">PRESS DIAL 3</text>`;
       break;
     case "clear":
-      content = `<text x="400" y="65" ${monoFont} font-size="42" fill="${text}" text-anchor="middle">ALL CLEAR</text>`;
+      content = pixelText("ALL CLEAR", 400, 36, 4, text);
       break;
     case "command":
-      content = `<rect width="6" height="100" fill="${accent}"/>
-        <text x="28" y="27" ${monoFont} font-size="19" fill="${accent}">ACTIONS FOR</text>
-        <text x="28" y="70" ${monoFont} font-size="42" fill="${text}">${escapeXml(truncate(view.label, 22))}</text>`;
+      content = `${stripWash(accent)}${stripHeading("ACTIONS FOR", 28, accent)}
+        <text x="28" y="74" ${monoFont} font-size="42" fill="${text}">${escapeXml(truncate(view.label, 22))}</text>`;
       break;
     case "settings": {
       const control = view.editing
         ? [["DIAL TURN", "CHANGE"], ["DIAL PRESS", "DONE"], ["DIAL HOLD", "EXIT"]]
         : [["DIAL TURN", "BROWSE"], ["DIAL PRESS", "EDIT"], ["DIAL HOLD", "EXIT"]];
-      content = `<text x="24" y="27" ${monoFont} font-size="19" fill="${view.editing ? accent : subtext}">${view.editing ? "EDITING" : "SETTINGS"} · ${escapeXml(view.position)}</text>
+      content = `${stripHeading(`${view.editing ? "EDITING" : "SETTINGS"} ${view.position}`, 24, view.editing ? accent : subtext)}
         <text x="24" y="72" ${monoFont} font-size="34" fill="${text}">${escapeXml(truncate(view.name, 17))}</text>
         <text x="510" y="72" ${monoFont} font-size="34" fill="${view.editing ? accent : text}" text-anchor="end">${escapeXml(truncate(view.value, 12))}</text>
         <line x1="575" y1="0" x2="575" y2="100" stroke="${subtext}" stroke-opacity=".45"/>
-        <text x="702" y="19" ${monoFont} font-size="18" fill="${subtext}" text-anchor="middle">CONTROLS</text>
+        ${stripHeading("CONTROLS", 702, subtext, "middle")}
         <line x1="702" y1="29" x2="702" y2="92" stroke="${subtext}" stroke-opacity=".45"/>
-        ${control.map(([input, action], index) => `<text x="590" y="${42 + index * 23}" ${monoFont} font-size="18" fill="${subtext}">${input}</text><text x="716" y="${42 + index * 23}" ${monoFont} font-size="18" fill="${index === 0 ? text : subtext}">${action}</text>`).join("")}`;
+        ${control.map(([input, action], index) => `<text x="590" y="${46 + index * 21}" ${monoFont} font-size="16" fill="${subtext}">${input}</text><text x="716" y="${46 + index * 21}" ${monoFont} font-size="16" fill="${index === 0 ? text : subtext}">${action}</text>`).join("")}`;
       break;
     }
   }
@@ -180,6 +263,17 @@ export function stripRegionSvg(
   </svg>`;
 }
 
+/** A wash of color fading out from the strip's left edge, like the keys' tint. */
+function stripWash(color: string): string {
+  return `<defs><linearGradient id="wash" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="520" y2="0"><stop offset="0" stop-color="${color}" stop-opacity=".32"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></linearGradient></defs>
+    <rect width="800" height="100" fill="url(#wash)"/>`;
+}
+
+/** Pixel-font headings along the strip's top edge. */
+function stripHeading(text: string, x: number, color: string, anchor: "start" | "middle" | "end" = "start"): string {
+  return pixelText(text.replaceAll("·", " ").replace(/\s+/g, " ").trim(), x, 11, 2.2, color, anchor);
+}
+
 function pageStatusMap(
   slots: Array<AgentStatus | "offline" | null>,
   theme?: ResolvedThemeSnapshot | null
@@ -188,17 +282,18 @@ function pageStatusMap(
   return Array.from({ length: 6 }, (_, slot) => {
     const status = slots[slot] ?? null;
     const visual = statusAppearance(status ?? undefined, theme);
-    const x = 462 + (slot % 3) * 31;
-    const y = 29 + Math.floor(slot / 3) * 41;
-    return `<circle cx="${x}" cy="${y}" r="10" fill="none" stroke="${visual?.color ?? empty}" stroke-width="${visual?.width ?? 2}"${visual?.dash ? ` stroke-dasharray="${visual.dash}"` : ""}${status ? "" : ' stroke-opacity=".35"'}/>`;
+    const x = 452 + (slot % 3) * 31;
+    const y = 19 + Math.floor(slot / 3) * 41;
+    return `<rect x="${x}" y="${y}" width="20" height="20" fill="${visual?.color ?? empty}" fill-opacity="${status ? 0.22 : 0}" stroke="${visual?.color ?? empty}" stroke-width="${Math.min(4, visual?.width ?? 2)}"${visual?.dash ? ` stroke-dasharray="${visual.dash}"` : ""}${status ? "" : ' stroke-opacity=".35"'}/>`;
   }).join("");
 }
 
 function idleStrip(view: Extract<StripView, { kind: "idle" }>, theme?: ResolvedThemeSnapshot | null): string {
   const text = oledForeground(theme, "text");
   const subtext = oledForeground(theme, "subtext");
+  const tone = statusAppearance(view.status, theme)?.color ?? subtext;
   const indicator = threadStatusIndicator(view.status, view.frame, theme);
-  return `<text x="24" y="27" ${monoFont} font-size="19" fill="${subtext}">${escapeXml(truncate(view.page, 28))}</text>
+  return `${view.status === "idle" || view.status === "unknown" ? "" : stripWash(tone)}${stripHeading(truncate(view.page, 28), 24, subtext)}
     ${indicator}<text x="60" y="75" ${monoFont} font-size="44" fill="${text}">${escapeXml(truncate(view.label, 22))}</text>
     ${stripLogo(view.logo, view.dinoFrame, view.dinoRoars, theme)}`;
 }
@@ -281,34 +376,30 @@ function threadStatusIndicator(
   return `<circle cx="36.5" cy="62" r="8" fill="none" stroke="${color}" stroke-width="3"/>`;
 }
 
+/** A comet of short dashes that travels around the stepped frame while an agent works. */
 function workingAnimation(view: KeyView, theme?: ResolvedThemeSnapshot | null): string {
-  if (view.status !== "working" || view.workingFrame === undefined) return "";
+  if (view.status !== "working" || view.workingFrame === undefined || view.flash) return "";
   const frame = Math.max(0, view.workingFrame);
   const motion = view.workingMotion ?? "lighten";
   const width = (view.workingWidth ?? 1) * MOTION_BASE_WIDTH;
   const baseIntensity = motion === "darken" ? 1.3 : motion === "lighten" ? 2 : 1.6;
   const intensityScale = (view.workingIntensity ?? 1) * baseIntensity;
-  const outlinePerimeter = 400 + 36 * Math.PI;
-  const center = ((frame % MOTION_CYCLE_FRAMES) / MOTION_CYCLE_FRAMES) * outlinePerimeter;
+  const perimeter = FRAME.length;
+  const center = ((frame % MOTION_CYCLE_FRAMES) / MOTION_CYCLE_FRAMES) * perimeter;
   const segmentCount = Math.round(19 * width);
-  const segmentLength = outlinePerimeter * 0.009;
-  const segmentSpacing = outlinePerimeter * 0.008;
-  const rect = `${keyOutlineGeometry()} fill="none" stroke-width="5"`;
+  const segmentLength = perimeter * 0.009;
+  const segmentSpacing = perimeter * 0.008;
   return Array.from({ length: segmentCount }, (_, index) => {
     const progress = index / (segmentCount - 1);
     const intensity = Math.min(1, (0.02 + 0.43 * Math.sin(Math.PI * progress) ** 2) * intensityScale);
-    const position = (center + (index - (segmentCount - 1) / 2) * segmentSpacing + outlinePerimeter) % outlinePerimeter;
+    const position = (center + (index - (segmentCount - 1) / 2) * segmentSpacing + perimeter) % perimeter;
     const color = motion === "darken"
       ? "#000000"
       : motion === "lighten"
         ? oledForeground(theme, "text")
         : rainbowSwooshColor(progress);
-    return `<rect ${rect} stroke="${color}" stroke-opacity="${intensity.toFixed(2)}" stroke-dasharray="${segmentLength.toFixed(2)} ${(outlinePerimeter * 2 - segmentLength).toFixed(2)}" stroke-dashoffset="${(-(position - segmentLength / 2)).toFixed(1)}"/>`;
+    return `<path d="${FRAME.path}" fill="none" stroke-width="4" stroke="${color}" stroke-opacity="${intensity.toFixed(2)}" stroke-dasharray="${segmentLength.toFixed(2)} ${(perimeter * 2 - segmentLength).toFixed(2)}" stroke-dashoffset="${(-(position - segmentLength / 2)).toFixed(1)}"/>`;
   }).join("");
-}
-
-function keyOutlineGeometry(): string {
-  return `x="4" y="4" width="136" height="136" rx="18"`;
 }
 
 const rainbowSwooshStops = [
@@ -431,18 +522,6 @@ function splitLabelLine(value: string, width: number): [string, string] {
 
 function truncate(value: string, width: number): string {
   return displayWidth(value) <= width ? value : `${splitAtWidth(value, Math.max(1, width - 1))[0]}…`;
-}
-
-function compactContext(value: string, width: number): string {
-  if (displayWidth(value) <= width) return value;
-  const separator = [" · ", " › "].find((candidate) => value.includes(candidate));
-  if (!separator) return truncate(value, width);
-  const split = value.lastIndexOf(separator);
-  if (split < 0) return truncate(value, width);
-  const suffix = value.slice(split);
-  const suffixWidth = displayWidth(suffix);
-  if (suffixWidth > width - 2) return truncate(value.slice(split + separator.length), width);
-  return `${truncate(value.slice(0, split), width - suffixWidth)}${suffix}`;
 }
 
 function graphemes(value: string): string[] {

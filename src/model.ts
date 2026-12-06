@@ -43,6 +43,8 @@ export type BlockSnapshot = {
   app?: string;
   kind?: BlockedKind;
   message?: string;
+  /** When the reporting record last changed (its updated_at), to tell one "done" from the next. */
+  since?: string;
   /** A label the user gave the block. Default labels such as `shell` are dropped. */
   label?: string;
   /** Terminal title without agent spinners and prompt glyphs. */
@@ -69,6 +71,7 @@ export type RawStatusRecord = {
   effective_app?: string;
   kind?: string;
   msg?: string;
+  updated_at?: string;
 };
 export type RawBlockState = { records?: RawStatusRecord[]; title?: string; pwd?: string };
 export type RawViewBlock = { block_id: string; label?: string; creator_name?: string };
@@ -195,7 +198,7 @@ export function normalizeSettings(value: unknown): DeckSettings {
   const safePages = pages.length ? pages : structuredClone(DEFAULT_SETTINGS.pages);
   const requested = Number.isInteger(input.pageIndex) ? Number(input.pageIndex) : 0;
   return {
-    pageIndex: Math.max(0, Math.min(requested, safePages.length - 1)),
+    pageIndex: Math.max(LIVE_PAGE, Math.min(requested, safePages.length - 1)),
     pages: safePages,
     focusFeedback: input.focusFeedback === true,
     raiseApp: input.raiseApp !== false,
@@ -272,11 +275,14 @@ export class RecentBlockHistory {
   }
 }
 
+/** The Live page sits before Page 1 and fills its keys with whatever is happening now. */
+export const LIVE_PAGE = -1;
+
 export function navigatePages(settings: DeckSettings, ticks: number): void {
   const direction = Math.sign(ticks);
   for (let step = 0; step < Math.abs(ticks); step++) {
     if (direction < 0) {
-      settings.pageIndex = Math.max(0, settings.pageIndex - 1);
+      settings.pageIndex = Math.max(LIVE_PAGE, settings.pageIndex - 1);
       continue;
     }
     if (settings.pageIndex >= lastUsedPageIndex(settings) + 1) return;
@@ -298,13 +304,66 @@ function lastUsedPageIndex(settings: DeckSettings): number {
   return -1;
 }
 
-const statusRank: Record<AgentStatus, number> = { blocked: 5, error: 4, working: 3, done: 2, idle: 1, unknown: 0 };
-const attentionStatuses: Partial<Record<AgentStatus, true>> = { blocked: true, error: true };
+/** What one thread key shows: a pin and the block it resolves to, or on the Live page just a block. */
+export type SlotView = { pin: Pin | null; block?: BlockSnapshot };
+
+export function pageSlots(settings: DeckSettings, snapshot: RexSnapshot | null, recent: BlockSnapshot[]): SlotView[] {
+  if (settings.pageIndex === LIVE_PAGE) {
+    const blocks = liveBlocks(snapshot, recent);
+    return Array.from({ length: 6 }, (_, slot) => ({ pin: null, ...(blocks[slot] ? { block: blocks[slot] } : {}) }));
+  }
+  return settings.pages[settings.pageIndex].pins.map((pin) => {
+    const block = resolvePin(pin, snapshot);
+    return { pin, ...(block ? { block } : {}) };
+  });
+}
 
 /**
- * Blocks that wait on the user: blocked first, then failed. Finished ("done") panes stay out:
- * Rex keeps those records until you type in the pane, so they pile up over days.
+ * The six agents most worth a key right now: blocked, failed, finished, working, then idle ones
+ * you used recently. Terminals that report no status (plain shells) never show.
  */
+export function liveBlocks(snapshot: RexSnapshot | null, recent: BlockSnapshot[]): BlockSnapshot[] {
+  const blocks = snapshot?.blocks ?? [];
+  const busy = blocks
+    .filter((block) => liveOrder[block.status] !== undefined)
+    .sort((left, right) => (liveOrder[left.status] ?? 0) - (liveOrder[right.status] ?? 0));
+  const focused = blocks.find((block) => block.focused);
+  const idle = [focused, ...recent].filter((block): block is BlockSnapshot => block?.status === "idle");
+  return [...busy, ...idle].filter((block, index, list) => list.indexOf(block) === index).slice(0, 6);
+}
+
+const liveOrder: Partial<Record<AgentStatus, number>> = { blocked: 0, error: 1, done: 2, working: 3 };
+
+const statusRank: Record<AgentStatus, number> = { blocked: 5, error: 4, working: 3, done: 2, idle: 1, unknown: 0 };
+const attentionStatuses: Partial<Record<AgentStatus, true>> = { blocked: true, error: true, done: true };
+
+/** Finished records the user has already looked at: block ID → the `since` of the done record seen. */
+export type SeenRecords = Record<string, string>;
+
+/**
+ * Rex keeps a "done" record until you type in its pane. The deck counts a finished pane as seen once
+ * it has been focused after finishing, and shows it as idle from then on. Returns whether `seen` changed.
+ */
+export function applySeen(snapshot: RexSnapshot, seen: SeenRecords): boolean {
+  let changed = false;
+  const live = new Set(snapshot.blocks.map((block) => block.block_id));
+  for (const blockId of Object.keys(seen)) {
+    if (live.has(blockId)) continue;
+    delete seen[blockId];
+    changed = true;
+  }
+  for (const block of snapshot.blocks) {
+    if (block.status !== "done" || !block.since) continue;
+    if (block.focused && seen[block.block_id] !== block.since) {
+      seen[block.block_id] = block.since;
+      changed = true;
+    }
+    if (seen[block.block_id] === block.since) block.status = "idle";
+  }
+  return changed;
+}
+
+/** Blocks that wait on the user: blocked first, then failed, then finished and not yet looked at (see applySeen). */
 export function attentionBlocks(snapshot: RexSnapshot | null): BlockSnapshot[] {
   return (snapshot?.blocks ?? [])
     .filter((block) => attentionStatuses[block.status])
@@ -313,6 +372,7 @@ export function attentionBlocks(snapshot: RexSnapshot | null): BlockSnapshot[] {
 
 export function blockedLabel(block: BlockSnapshot): string {
   if (block.status === "error") return "FAILED";
+  if (block.status === "done") return "FINISHED";
   switch (block.kind) {
     case "permission": return "NEEDS APPROVAL";
     case "question": return "NEEDS AN ANSWER";
@@ -373,7 +433,7 @@ export function resolvePin(pin: Pin | null, snapshot: RexSnapshot | null): Block
   return byLabel.length === 1 ? byLabel[0] : undefined;
 }
 
-export function statusFromRecords(records: RawStatusRecord[] | undefined): Pick<BlockSnapshot, "status" | "app" | "kind" | "message"> {
+export function statusFromRecords(records: RawStatusRecord[] | undefined): Pick<BlockSnapshot, "status" | "app" | "kind" | "message" | "since"> {
   if (!records?.length) return { status: "unknown" };
   let chosen: RawStatusRecord | undefined;
   let chosenStatus: AgentStatus = "unknown";
@@ -392,7 +452,8 @@ export function statusFromRecords(records: RawStatusRecord[] | undefined): Pick<
     status: chosenStatus,
     ...(app ? { app } : {}),
     ...(kind ? { kind } : {}),
-    ...(chosen?.msg ? { message: chosen.msg } : {})
+    ...(chosen?.msg ? { message: chosen.msg } : {}),
+    ...(chosen?.updated_at ? { since: chosen.updated_at } : {})
   };
 }
 

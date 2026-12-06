@@ -28,15 +28,17 @@ This builds the plugin, links it into Stream Deck, restarts it, and offers the *
 
 | Control | What it does |
 | --- | --- |
-| Thread keys 1–6 | Press a pinned key to focus its pane in Rex. Press an empty key to pin the focused pane. Hold to unpin. |
-| Inbox | Count of panes that need you: blocked (approval, question, sign-in), then failed. Press to jump through them. Finished panes are left out because Rex keeps their "done" until you type in them; their keys still show a green ring. |
+| Thread keys 1–6 | Press a pinned key to focus its pane in Rex. Press an empty key to pin the focused pane. Hold to unpin. A blocked agent's key blinks until you look at it. |
+| Inbox | The big number counts panes that need you: blocked (approval, question, sign-in), failed, and finished ones you haven't looked at yet. The row underneath counts blocked, finished, and working agents. Press to jump through them; the strip shows what the agent said. |
 | Actions | Turn keys 1–6 into Continue, Status, Verify, Zoom, and Stop for the focused pane. Press Stop twice to confirm. |
-| Dial 1 | Change the pinned page; while the Inbox is open, move through it. Press to return to page 1. |
+| Dial 1 | Change the page; while the Inbox is open, move through it. Press to return to page 1. Turn left past page 1 for **Live**, which fills its keys with the agents that matter now: blocked, failed, finished, working, then the idle ones you used last. |
 | Dial 2 | Open the selected Inbox pane |
 | Dial 3 | Preview recently focused panes; press to focus the previewed one |
 | Dial 4 | Settings: animation, focus flash, theme, and whether pressing a key brings Rex to the front. Turn to browse, press to edit, hold to exit. |
 
-Key rings show what the pane's program reports through Rex's [Program Status Protocol](https://www.superlogical.com/rex/docs/build/program-status): blue for working, yellow for blocked, green for finished, red for failed, grey for idle, and dashed grey for a terminal that reports nothing. Agents such as Claude Code and omp report this on their own.
+Each thread key is a small arcade cabinet: the bar on top names the program in the pane (OMP, CLAUDE-CODE), under it the pane's name, a pixel picture and word for its state, and the last thing the agent said. The frame's color is what the program reports through Rex's [Program Status Protocol](https://www.superlogical.com/rex/docs/build/program-status): blue with a running dino for working, yellow for NEEDS YOU, green for DONE, red for FAILED, grey for IDLE, and dim grey SHELL for a terminal that reports nothing. Agents such as Claude Code and omp report this on their own.
+
+Rex keeps a pane "finished" until you type in it. The deck counts it as seen once you've had it focused after it finished, and shows it as idle from then on, until it finishes again. What it has seen is kept in `~/.local/state/rex-deck/seen.json`.
 
 Continue, Status, and Verify type a prompt into the pane and press Return. Stop sends Escape to coding agents, which interrupts them, and Ctrl+C to anything else.
 
@@ -59,7 +61,7 @@ Logs are in `me.alexcarvalho.rexdeck.sdPlugin/logs/`.
 
 ## Credits
 
-Rex Deck is built on [herdr-streamdeck](https://github.com/Pimpmuckl/herdr-streamdeck) by Jonathan Liebig and contributors, a Stream Deck+ plugin for [Herdr](https://herdr.dev). Its layout, key and touch-strip rendering, pinning, Inbox, Actions, and settings dial all come from that project; Rex Deck replaces the Herdr connection with Rex's and adds what Rex reports. The port started from commit `f09c463`.
+Rex Deck is built on [herdr-streamdeck](https://github.com/Pimpmuckl/herdr-streamdeck) by Jonathan Liebig and contributors, a Stream Deck+ plugin for [Herdr](https://herdr.dev). Its layout, key and touch-strip rendering, pinning, Inbox, Actions, and settings dial all come from that project; Rex Deck replaces the Herdr connection with Rex's and adds what Rex reports. The port started from commit `f09c463`. The Live page, blinking blocked keys, seen-tracking for finished agents, and the Inbox counts follow ideas from [herdr-deck](https://github.com/Toxicalleh/herdr-deck) by Toxicalleh.
 
 Theme palettes come from Herdr, under Apache 2.0. Rex is made by [Superlogical](https://www.superlogical.com/rex); this project isn't affiliated with Superlogical or Herdr.
 

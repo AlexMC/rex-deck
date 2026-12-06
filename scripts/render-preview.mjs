@@ -15,23 +15,24 @@ writeFileSync("artifacts/device-preview-stop-armed-dark.svg", cleanSvg(devicePre
 writeFileSync("artifacts/device-preview-page-dark.svg", cleanSvg(devicePreview(dark, "page")));
 
 function devicePreview(activeTheme, mode = "dashboard") {
+  const tally = [{ status: "blocked", count: 2 }, { status: "done", count: 1 }, { status: "working", count: 2 }];
   const dashboardKeys = [
-    { label: "rex-deck", slot: 0, status: "working", selected: true, workingFrame: 5, workingMotion: "rainbow" },
-    { label: "ignite", slot: 1, status: "done" },
-    { label: "bytes-bolts", slot: 2, status: "blocked", detail: "NEEDS YOU" },
-    { label: "INBOX", count: 3, status: "blocked" },
+    { label: "rex-deck", slot: 0, status: "working", app: "omp", note: "Build plugin", selected: true, workingFrame: 5, workingMotion: "rainbow" },
+    { label: "ignite", slot: 1, status: "done", app: "omp", note: "Recap ready" },
+    { label: "bytes-bolts", slot: 2, status: "blocked", app: "claude-code", note: "Approve rm -rf?" },
+    { label: "INBOX", count: 3, status: "blocked", tally },
     { label: "", slot: 3, empty: true },
-    { label: "home-dash", slot: 4, status: "idle" },
-    { label: "cargo-build", slot: 5, status: "error", detail: "FAILED" },
-    { label: "ACTIONS" }
+    { label: "home-dash", slot: 4, status: "idle", app: "omp", note: "Room plan" },
+    { label: "cargo-build", slot: 5, status: "error", app: "cargo", note: "exit 101" },
+    { label: "PRESS START", context: "ACTIONS" }
   ];
   const commandActions = ["CONTINUE", "STATUS", "VERIFY", "ZOOM", "", mode === "stop" ? "STOP AGAIN" : "STOP"]
     .map((label, slot) => slot === 4
       ? { label, blank: true }
-      : { label, detail: mode === "stop" && slot === 5 ? "PRESS AGAIN" : ["PROMPT", "PROMPT", "PROMPT", "REX", "", "ESC"][slot], slot, danger: mode === "stop" && slot === 5 });
+      : { label, context: mode === "stop" && slot === 5 ? "PRESS AGAIN" : ["PROMPT", "PROMPT", "PROMPT", "REX", "", "ESC"][slot], slot, danger: mode === "stop" && slot === 5 });
   const commandKeys = [
     ...commandActions.slice(0, 3),
-    { label: "INBOX", count: 2, status: "blocked" },
+    { label: "INBOX", count: 2, status: "blocked", tally },
     ...commandActions.slice(3),
     { label: "BACK" }
   ];
@@ -39,7 +40,7 @@ function devicePreview(activeTheme, mode = "dashboard") {
   const strip = mode === "attention"
     ? { kind: "attention", heading: "NEEDS APPROVAL", status: "blocked", label: "api-rewrite", position: "1 / 2", focused: true }
     : mode === "page"
-      ? { kind: "page", name: "Page 1", position: "1 / 3", logo,
+      ? { kind: "page", name: "Page 1", position: "PINNED 1 / 3", logo,
           slots: ["working", "done", "blocked", null, "idle", "error"] }
     : mode === "dashboard"
       ? {

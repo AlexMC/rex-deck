@@ -1,7 +1,7 @@
 import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { readFile, rename, unlink } from "node:fs/promises";
+import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -10,12 +10,14 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 import {
+  applySeen,
   type BlockSnapshot,
   focusSignature,
   interruptKey,
   type RawSession,
   resolvePinRequest,
   type RexSnapshot,
+  type SeenRecords,
   snapshotFromSessions
 } from "./model.js";
 
@@ -56,7 +58,19 @@ const installedRexPath = (() => {
 const rexPath = process.env.REX_PATH || installedRexPath || "rex";
 const bridgeScript = fileURLToPath(new URL("../bridge/rex-bridge.lua", import.meta.url));
 
-export const pinRequestPath = join(process.env.XDG_STATE_HOME || join(homedir(), ".local", "state"), "rex-deck", "pin-request.json");
+const stateDirectory = join(process.env.XDG_STATE_HOME || join(homedir(), ".local", "state"), "rex-deck");
+export const pinRequestPath = join(stateDirectory, "pin-request.json");
+const seenPath = join(stateDirectory, "seen.json");
+
+function loadSeen(): SeenRecords {
+  try {
+    const value: unknown = JSON.parse(readFileSync(seenPath, "utf8"));
+    if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+    return Object.fromEntries(Object.entries(value).filter((entry): entry is [string, string] => typeof entry[1] === "string"));
+  } catch {
+    return {};
+  }
+}
 
 /** Rex.app only takes actions from other programs, such as switching tabs, with Remote Control on. */
 export class RemoteControlOffError extends Error {
@@ -73,6 +87,8 @@ export class RexBridge {
   snapshot: RexSnapshot | null = null;
   private readonly sessions = new Map<string, RawSession>();
   private readonly focusSignatures = new Map<string, string>();
+  private readonly seen = loadSeen();
+  private seenWrite = Promise.resolve();
   private readonly listeners = new Set<Listener>();
   private readonly pinRequestListeners = new Set<PinRequestListener>();
   private currentSessionId: string | undefined;
@@ -260,11 +276,24 @@ export class RexBridge {
       this.currentSessionId = attached ?? this.sessions.keys().next().value;
     }
     const snapshot = snapshotFromSessions(this.sessions.values(), this.currentSessionId);
+    if (applySeen(snapshot, this.seen)) void this.saveSeen();
     const signature = JSON.stringify(snapshot);
     this.snapshot = snapshot;
     if (signature === this.signature) return;
     this.signature = signature;
     this.emit();
+  }
+
+  private saveSeen(): Promise<void> {
+    const contents = JSON.stringify(this.seen);
+    this.seenWrite = this.seenWrite
+      .then(async () => {
+        await mkdir(stateDirectory, { recursive: true });
+        await writeFile(`${seenPath}.tmp`, contents);
+        await rename(`${seenPath}.tmp`, seenPath);
+      })
+      .catch((error) => this.log.error(`Couldn't save seen panes: ${String(error)}`));
+    return this.seenWrite;
   }
 
   private async consumePinRequest(): Promise<void> {
