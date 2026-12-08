@@ -46,6 +46,15 @@
       "States": [{ "Image": "imgs/key", "TitleAlignment": "middle" }]
     },
     {
+      "Name": "Open Rex Deck",
+      "UUID": "me.alexcarvalho.rexdeck.open",
+      "Icon": "imgs/action-icon",
+      "Tooltip": "Put this on another profile: it shows the Inbox count and opens Rex Deck+. Hold dial 1 there to come back.",
+      "Controllers": ["Keypad"],
+      "UserTitleEnabled": false,
+      "States": [{ "Image": "imgs/key", "TitleAlignment": "middle" }]
+    },
+    {
       "Name": "Actions",
       "UUID": "me.alexcarvalho.rexdeck.command",
       "Icon": "imgs/action-icon",
@@ -61,7 +70,7 @@
       "Controllers": ["Encoder"],
       "Encoder": {
         "layout": "$A0",
-        "TriggerDescription": { "Rotate": "Switch page or Inbox item", "Push": "Return to page one" }
+        "TriggerDescription": { "Rotate": "Switch page or Inbox item", "Push": "Return to page one; hold to go back to your previous profile" }
       },
       "States": [{ "Image": "imgs/key" }]
     },

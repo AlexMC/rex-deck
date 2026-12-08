@@ -31,10 +31,12 @@ This builds the plugin, links it into Stream Deck, restarts it, and offers the *
 | Thread keys 1–6 | Press a pinned key to focus its pane in Rex. Press an empty key to pin the focused pane. Hold to unpin. A blocked agent's key blinks until you look at it. |
 | Inbox | The big number counts panes that need you: blocked (approval, question, sign-in), failed, and finished ones you haven't looked at yet. The row underneath counts blocked, finished, and working agents. Press to jump through them; the strip shows what the agent said. |
 | Actions | Turn keys 1–6 into Continue, Status, Verify, Zoom, and Stop for the focused pane. Press Stop twice to confirm. |
-| Dial 1 | Change the page; while the Inbox is open, move through it. Press to return to page 1. Turn left past page 1 for **Live**, which fills its keys with the agents that matter now: blocked, failed, finished, working, then the idle ones you used last. |
+| Dial 1 | Change the page; while the Inbox is open, move through it. Press to return to page 1. Hold to go back to the profile you opened Rex Deck+ from (see below). Turn left past page 1 for **Live**, which fills its keys with the agents that matter now: blocked, failed, finished, working, then the idle ones you used last. |
 | Dial 2 | Open the selected Inbox pane |
 | Dial 3 | Preview recently focused panes; press to focus the previewed one |
 | Dial 4 | Settings: animation, focus flash, theme, and whether pressing a key brings Rex to the front. Turn to browse, press to edit, hold to exit. |
+
+To move between Rex Deck+ and your other Stream Deck profiles, put the **Open Rex Deck** key (in the Rex Deck category) on them. It shows the Inbox count and opens Rex Deck+; holding dial 1 there takes you back. Stream Deck only goes back from a profile the plugin opened, so entering Rex Deck+ any other way (the profile menu, a Switch Profile key) leaves dial 1 saying NO WAY BACK.
 
 | Inbox: the strip shows what the blocked agent asked | Actions for the focused pane |
 | --- | --- |

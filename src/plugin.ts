@@ -3,6 +3,7 @@ import streamDeck, {
   type DialAction,
   type DialDownEvent,
   type DialRotateEvent,
+  DeviceType,
   type DialUpEvent,
   type KeyAction,
   type KeyDownEvent,
@@ -57,6 +58,10 @@ import {
 } from "./render.js";
 
 const HOLD_MS = 650;
+/** The bundled profile, named as in the manifest. */
+const REX_DECK_PROFILE = "profiles/Rex Deck+";
+/** How long after a hold on dial 1 the deck should have left Rex Deck+; still here means there was nowhere to go. */
+const PROFILE_SWITCH_GRACE_MS = 1500;
 const LCD_TIMEOUT_BAR_MS = 2000;
 const LCD_PANEL_TIMEOUT_MS = 5000;
 const LCD_SETTINGS_TIMEOUT_MS = 15000;
@@ -783,20 +788,62 @@ class AttentionAction extends SingletonAction {
 
   private render(action: KeyAction): Promise<void> {
     if (transientKeyFeedback.has(action.id)) return Promise.resolve();
-    const queue = attentionBlocks(rex.snapshot);
-    const blocks = rex.snapshot?.blocks ?? [];
-    const count = (...statuses: AgentStatus[]) => blocks.filter((block) => statuses.includes(block.status)).length;
-    return renderKey(action, keySvg({
-      label: "INBOX",
-      count: queue.length,
-      status: queue[0]?.status,
-      tally: [
-        { status: "blocked", count: count("blocked", "error") },
-        { status: "done", count: count("done") },
-        { status: "working", count: count("working") }
-      ],
-      flash: blink.on && queue.some((block) => block.status === "blocked" && !block.focused)
-    }, theme));
+    return renderKey(action, keySvg(inboxKeyView("INBOX"), theme));
+  }
+
+  private async renderAll(): Promise<void> {
+    await Promise.all(this.actions.toArray().flatMap((item) =>
+      item.isKey() && !transientKeyFeedback.has(item.id) ? [this.render(item)] : []
+    ));
+  }
+}
+
+/** The Inbox count with blocked, finished, and working tallies, as the Inbox and Open Rex Deck keys show it. */
+function inboxKeyView(label: string) {
+  const queue = attentionBlocks(rex.snapshot);
+  const blocks = rex.snapshot?.blocks ?? [];
+  const count = (...statuses: AgentStatus[]) => blocks.filter((block) => statuses.includes(block.status)).length;
+  return {
+    label,
+    count: queue.length,
+    status: queue[0]?.status,
+    tally: [
+      { status: "blocked" as const, count: count("blocked", "error") },
+      { status: "done" as const, count: count("done") },
+      { status: "working" as const, count: count("working") }
+    ],
+    flash: blink.on && queue.some((block) => block.status === "blocked" && !block.focused)
+  };
+}
+
+/**
+ * A key for the user's other profiles that opens Rex Deck+. Stream Deck only goes back from a profile the plugin
+ * switched to, so entering through this key is what lets holding dial 1 return.
+ */
+@action({ UUID: "me.alexcarvalho.rexdeck.open" })
+class OpenDeckAction extends SingletonAction {
+  constructor() {
+    super();
+    rex.subscribe(() => void this.renderAll());
+    blink.subscribe(() => void this.renderAll());
+  }
+
+  override onWillAppear(event: WillAppearEvent): Promise<void> | void {
+    lastKeyImage.delete(event.action.id);
+    if (event.action.isKey()) return this.render(event.action);
+  }
+
+  override async onKeyDown(event: KeyDownEvent): Promise<void> {
+    if (event.action.device.type !== DeviceType.StreamDeckPlus) {
+      await showKeyError(event.action, "NEEDS STREAM DECK+", "REX DECK+", undefined, () => this.render(event.action));
+      return;
+    }
+    await streamDeck.profiles.switchToProfile(event.action.device.id, REX_DECK_PROFILE);
+  }
+
+  private render(action: KeyAction): Promise<void> {
+    if (transientKeyFeedback.has(action.id)) return Promise.resolve();
+    return renderKey(action, keySvg(inboxKeyView("REX DECK"), theme));
   }
 
   private async renderAll(): Promise<void> {
@@ -867,6 +914,9 @@ class CommandAction extends SingletonAction {
 
 @action({ UUID: "me.alexcarvalho.rexdeck.pages" })
 class PagesDialAction extends SingletonAction {
+  private readonly holdTimers = new Map<string, NodeJS.Timeout>();
+  private readonly held = new Set<string>();
+
   constructor() {
     super();
     rex.subscribe(() => void this.renderAll());
@@ -898,7 +948,33 @@ class PagesDialAction extends SingletonAction {
     strip.show("page");
   }
 
-  override async onDialDown(): Promise<void> {
+  /** Press returns to page one; hold goes back to the profile Open Rex Deck was pressed on. */
+  override onDialDown(event: DialDownEvent): void {
+    const dial = event.action;
+    // A hold that switched profiles never sees its dial-up: this action left the deck with the profile.
+    this.held.delete(dial.id);
+    this.holdTimers.set(dial.id, setTimeout(() => {
+      this.holdTimers.delete(dial.id);
+      this.held.add(dial.id);
+      void this.leaveProfile(dial);
+    }, HOLD_MS));
+  }
+
+  /**
+   * Stream Deck can only go back from a profile the plugin switched to. Entered any other way, it logs
+   * "Profile not found" and the deck stays, so the dial says how to enter instead.
+   */
+  private async leaveProfile(dial: DialAction): Promise<void> {
+    await streamDeck.profiles.switchToProfile(dial.device.id);
+    await sleep(PROFILE_SWITCH_GRACE_MS);
+    if (!this.actions.toArray().some((item) => item.id === dial.id)) return;
+    await showDialError(dial, "NO WAY BACK", "OPEN KEY", () => this.render(dial));
+  }
+
+  override async onDialUp(event: DialUpEvent): Promise<void> {
+    clearTimeout(this.holdTimers.get(event.action.id));
+    this.holdTimers.delete(event.action.id);
+    if (this.held.delete(event.action.id)) return;
     strip.showIdle();
     if (settingsMenu.active || inbox.active) return;
     await deck.update((settings) => {
@@ -1357,6 +1433,7 @@ streamDeck.devices.onDeviceDidConnect(() => void replayDeck("device connect"));
 streamDeck.system.onSystemDidWakeUp(() => void replayDeck("system wake"));
 streamDeck.actions.registerAction(new PinnedThreadAction());
 streamDeck.actions.registerAction(new AttentionAction());
+streamDeck.actions.registerAction(new OpenDeckAction());
 streamDeck.actions.registerAction(new CommandAction());
 streamDeck.actions.registerAction(new PagesDialAction());
 streamDeck.actions.registerAction(new AttentionDialAction());
