@@ -29,10 +29,10 @@ This builds the plugin, links it into Stream Deck, restarts it, and offers the *
 | Control | What it does |
 | --- | --- |
 | Thread keys 1–6 | Press a pinned key to focus its pane in Rex. Press an empty key to pin the focused pane. Hold to unpin. A blocked agent's key blinks until you look at it. |
-| Inbox | The big number counts panes that need you: blocked (approval, question, sign-in), failed, and finished ones you haven't looked at yet. The row underneath counts blocked, finished, and working agents. Press to jump through them; the strip shows what the agent said. |
+| Inbox | The big number counts panes that need you: blocked (approval, question, sign-in), failed, and finished ones you haven't looked at yet, then what other decks report through [deck-attention](https://github.com/AlexMC/deck-attention), such as a finished print. The row underneath counts blocked, finished, and working agents. Press to jump through them; the strip shows what the agent said, or which deck an item comes from. |
 | Actions | Turn keys 1–6 into Continue, Status, Verify, Zoom, and Stop for the focused pane. Press Stop twice to confirm. |
 | Dial 1 | Change the page; while the Inbox is open, move through it. Press to return to page 1. Hold to go back to the profile you opened Rex Deck+ from (see below). Turn left past page 1 for **Live**, which fills its keys with the agents that matter now: blocked, failed, finished, working, then the idle ones you used last. |
-| Dial 2 | Open the selected Inbox pane |
+| Dial 2 | Open the selected Inbox pane; for another deck's item, that deck switches the Stream Deck to its own profile and shows it |
 | Dial 3 | Preview recently focused panes; press to focus the previewed one |
 | Dial 4 | Settings: animation, focus flash, theme, and whether pressing a key brings Rex to the front. Turn to browse, press to edit, hold to exit. |
 
@@ -49,6 +49,10 @@ Rex keeps a pane "finished" until you type in it. The deck counts it as seen onc
 Continue, Status, and Verify type a prompt into the pane and press Return. Stop sends Escape to coding agents, which interrupts them, and Ctrl+C to anything else.
 
 A key shows the pane's tab name when the tab holds only that pane, otherwise its label or title. Emoji are dropped because the deck's font can't draw them.
+
+## Other decks
+
+Rex Deck takes part in [deck-attention](https://github.com/AlexMC/deck-attention), a small local bus for what needs you. Its Inbox lists the other decks' items after Rex's panes, and other decks can open Rex's panes: Rex Deck switches to Rex Deck+ and focuses the pane, and holding dial 1 takes you back. For Rex's panes to show in other decks, Rex publishes them itself: run `sh publishers/rex/install.sh` in deck-attention.
 
 ## How it talks to Rex
 

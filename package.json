@@ -14,7 +14,8 @@
     "install-plugin": "sh scripts/install.sh"
   },
   "dependencies": {
-    "@elgato/streamdeck": "2.1.0"
+    "@elgato/streamdeck": "2.1.0",
+    "deck-attention": "github:AlexMC/deck-attention#v0.1.0"
   },
   "devDependencies": {
     "@elgato/cli": "1.7.4",

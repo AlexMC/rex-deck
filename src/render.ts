@@ -58,7 +58,11 @@ export type StripView = (
       dinoRoars?: ReadonlyArray<{ frame: number; count: number }>;
     }
   | { kind: "page"; name: string; position: string; logo: string; slots: Array<AgentStatus | "offline" | null> }
-  | { kind: "attention"; heading: string; status: AgentStatus; label: string; position: string; focused: boolean; message?: string }
+  | {
+      kind: "attention"; heading: string; status: AgentStatus; label: string; position: string; focused: boolean; message?: string;
+      /** What to do next, bottom right; defaults to OPEN IN REX or PRESS DIAL 2, and "" shows nothing. */
+      action?: string;
+    }
   | { kind: "recent"; label: string; context?: string; position: string }
   | { kind: "clear" }
   | { kind: "command"; label: string }
@@ -218,11 +222,12 @@ export function stripRegionSvg(
       break;
     case "attention": {
       const tone = statusAppearance(view.status, theme)?.color ?? yellow;
+      const action = view.action ?? (view.focused ? "OPEN IN REX" : "PRESS DIAL 2");
       content = `${stripWash(tone)}${stripHeading(view.heading, 28, tone)}
         <text x="28" y="74" ${monoFont} font-size="42" fill="${text}">${escapeXml(truncate(view.label, 16))}</text>
         ${stripHeading(view.position, 772, subtext, "end")}
         ${view.message ? `<text x="772" y="54" ${monoFont} font-size="18" fill="${subtext}" text-anchor="end">${escapeXml(truncate(view.message, 30))}</text>` : ""}
-        <text x="772" y="80" ${monoFont} font-size="21" fill="${text}" text-anchor="end">${view.focused ? "OPEN IN REX" : "PRESS DIAL 2"}</text>`;
+        ${action ? `<text x="772" y="80" ${monoFont} font-size="21" fill="${text}" text-anchor="end">${escapeXml(action)}</text>` : ""}`;
       break;
     }
     case "recent":

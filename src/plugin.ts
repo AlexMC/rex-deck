@@ -12,6 +12,7 @@ import streamDeck, {
   type TouchTapEvent,
   type WillAppearEvent
 } from "@elgato/streamdeck";
+import { AttentionBoard, AttentionPublisher, type BoardItem, type Level, openItem } from "deck-attention";
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -60,6 +61,9 @@ import {
 const HOLD_MS = 650;
 /** The bundled profile, named as in the manifest. */
 const REX_DECK_PROFILE = "profiles/Rex Deck+";
+const PLUGIN = "me.alexcarvalho.rexdeck";
+/** Rex's own publisher (deck-attention's rex-attention.lua) names its items with this source. */
+const REX_SOURCE = "com.superlogical.rex";
 /** How long after a hold on dial 1 the deck should have left Rex Deck+; still here means there was nowhere to go. */
 const PROFILE_SWITCH_GRACE_MS = 1500;
 const LCD_TIMEOUT_BAR_MS = 2000;
@@ -207,9 +211,38 @@ class InboxState {
     this.listeners.add(listener);
   }
 
+  /** Redraws whoever shows the Inbox, when items from other decks change. */
+  refresh(): void {
+    this.emit();
+  }
+
   private emit(): void {
     for (const listener of this.listeners) listener();
   }
+}
+
+// ---- deck-attention: Rex's panes are this deck's own Inbox; other sources' items follow them.
+
+/** Rex Deck publishes no items of its own: Rex does. It offers to open Rex's panes, through its deep link. */
+const attentionHandler = new AttentionPublisher(PLUGIN, "Rex Deck", {
+  handles: { [REX_SOURCE]: `streamdeck://plugins/message/${PLUGIN}/attention/open?ref={ref}&streamdeck=hidden` }
+});
+const board = new AttentionBoard({ exclude: [PLUGIN, REX_SOURCE] });
+
+type InboxEntry = { kind: "block"; id: string; block: BlockSnapshot } | { kind: "remote"; id: string; item: BoardItem };
+
+const LEVEL_STATUS: Record<Level, AgentStatus> = { "needs-you": "blocked", failed: "error", done: "done", info: "idle" };
+const LEVEL_WORDS: Record<Level, string> = { "needs-you": "NEEDS YOU", failed: "FAILED", done: "DONE", info: "INFO" };
+
+function inboxEntries(): InboxEntry[] {
+  return [
+    ...attentionBlocks(rex.snapshot).map((block): InboxEntry => ({ kind: "block", id: block.block_id, block })),
+    ...board.items.map((item): InboxEntry => ({ kind: "remote", id: `remote:${item.source}/${item.id}`, item }))
+  ];
+}
+
+function selectedInboxEntry(): InboxEntry | undefined {
+  return inboxEntries().find((entry) => entry.id === inbox.blockId);
 }
 
 class StripState {
@@ -767,18 +800,20 @@ class AttentionAction extends SingletonAction {
     if (duration >= HOLD_MS) return;
     if (settingsMenu.active) closeSettings();
     strip.showIdle();
-    const queue = attentionBlocks(rex.snapshot);
+    const queue = inboxEntries();
     command.cancel();
     pinChooser.cancel();
     if (!queue.length) {
       inbox.open(null);
       return;
     }
-    const current = inbox.active ? queue.findIndex((block) => block.block_id === inbox.blockId) : -1;
-    const block = queue[current >= 0 ? wrappedIndex(current, 1, queue.length) : 0];
-    inbox.open(block.block_id);
+    const current = inbox.active ? queue.findIndex((entry) => entry.id === inbox.blockId) : -1;
+    const entry = queue[current >= 0 ? wrappedIndex(current, 1, queue.length) : 0];
+    inbox.open(entry.id);
+    // Rex panes are focused as you go through them; another deck's items wait for dial 2.
+    if (entry.kind === "remote") return;
     try {
-      await rex.focusBlock(block.block_id, (await deck.get()).raiseApp);
+      await rex.focusBlock(entry.id, (await deck.get()).raiseApp);
     } catch (error) {
       streamDeck.logger.error(`Attention action failed: ${String(error)}`);
       const [label, detail] = error instanceof RemoteControlOffError ? ["REMOTE CONTROL OFF", "REX SETTINGS"] : ["FAILED", "REX OFFLINE"];
@@ -801,18 +836,19 @@ class AttentionAction extends SingletonAction {
 /** The Inbox count with blocked, finished, and working tallies, as the Inbox and Open Rex Deck keys show it. */
 function inboxKeyView(label: string) {
   const queue = attentionBlocks(rex.snapshot);
+  const remote = board.items;
   const blocks = rex.snapshot?.blocks ?? [];
   const count = (...statuses: AgentStatus[]) => blocks.filter((block) => statuses.includes(block.status)).length;
   return {
     label,
-    count: queue.length,
-    status: queue[0]?.status,
+    count: queue.length + remote.length,
+    status: queue[0]?.status ?? (remote[0] ? LEVEL_STATUS[remote[0].level] : undefined),
     tally: [
       { status: "blocked" as const, count: count("blocked", "error") },
       { status: "done" as const, count: count("done") },
       { status: "working" as const, count: count("working") }
     ],
-    flash: blink.on && queue.some((block) => block.status === "blocked" && !block.focused)
+    flash: blink.on && (queue.some((block) => block.status === "blocked" && !block.focused) || remote.some((item) => item.level === "needs-you"))
   };
 }
 
@@ -826,6 +862,7 @@ class OpenDeckAction extends SingletonAction {
     super();
     rex.subscribe(() => void this.renderAll());
     blink.subscribe(() => void this.renderAll());
+    inbox.subscribe(() => void this.renderAll());
   }
 
   override onWillAppear(event: WillAppearEvent): Promise<void> | void {
@@ -935,11 +972,11 @@ class PagesDialAction extends SingletonAction {
     strip.showIdle();
     if (settingsMenu.active) return;
     if (inbox.active) {
-      const queue = attentionBlocks(rex.snapshot);
+      const queue = inboxEntries();
       if (!queue.length) return;
-      const current = queue.findIndex((block) => block.block_id === inbox.blockId);
+      const current = queue.findIndex((entry) => entry.id === inbox.blockId);
       const start = current >= 0 ? current : event.payload.ticks > 0 ? -1 : 0;
-      inbox.open(queue[wrappedIndex(start, event.payload.ticks, queue.length)].block_id);
+      inbox.open(queue[wrappedIndex(start, event.payload.ticks, queue.length)].id);
       return;
     }
     await deck.update((settings) => {
@@ -1012,15 +1049,25 @@ class AttentionDialAction extends SingletonAction {
   override async onDialDown(event: DialDownEvent): Promise<void> {
     strip.showIdle();
     if (settingsMenu.active) return;
-    const queue = attentionBlocks(rex.snapshot);
+    const queue = inboxEntries();
     if (!queue.length) {
       inbox.open(null);
       return;
     }
-    const block = selectedAttentionBlock() ?? queue[0];
+    const entry = selectedInboxEntry() ?? queue[0];
+    inbox.open(entry.id);
+    if (entry.kind === "remote") {
+      // Another deck's item: its owner opens it, switching the Stream Deck to its own profile.
+      try {
+        await openItem(entry.item);
+      } catch (error) {
+        streamDeck.logger.error(`Couldn't open ${entry.item.sourceName} item: ${String(error)}`);
+        await showDialError(event.action, "CAN'T OPEN", entry.item.sourceName.toUpperCase(), () => this.render(event.action));
+      }
+      return;
+    }
     try {
-      inbox.open(block.block_id);
-      await rex.focusBlock(block.block_id, (await deck.get()).raiseApp);
+      await rex.focusBlock(entry.id, (await deck.get()).raiseApp);
     } catch (error) {
       streamDeck.logger.error(`Attention dial failed: ${String(error)}`);
       const [title, value] = error instanceof RemoteControlOffError ? ["REMOTE CONTROL", "TURN ON"] : ["FAILED", "REX OFFLINE"];
@@ -1171,7 +1218,8 @@ class AnswerDialAction extends SingletonAction {
 }
 
 function selectedAttentionBlock(): BlockSnapshot | undefined {
-  return attentionBlocks(rex.snapshot).find((block) => block.block_id === inbox.blockId);
+  const entry = selectedInboxEntry();
+  return entry?.kind === "block" ? entry.block : undefined;
 }
 
 async function renderStrip(action: DialAction, region: number): Promise<void> {
@@ -1191,20 +1239,36 @@ async function renderStrip(action: DialAction, region: number): Promise<void> {
       position: `${settingsMenu.index + 1}/${settingNames.length}`
     };
   } else if (inbox.active) {
-    const queue = attentionBlocks(snapshot);
-    const block = selectedAttentionBlock() ?? queue[0];
-    const index = block ? queue.findIndex((item) => item.block_id === block.block_id) : -1;
-    view = block
-      ? {
-          kind: "attention",
-          heading: blockedLabel(block),
-          status: block.status,
-          label: blockIdentity(block, snapshot, "THREAD").primary,
-          position: `${index + 1} / ${queue.length}`,
-          focused: block.block_id === snapshot?.focused_block_id,
-          ...(block.message ? { message: block.message } : {})
-        }
-      : { kind: "clear" };
+    const queue = inboxEntries();
+    const entry = selectedInboxEntry() ?? queue[0];
+    const position = entry ? `${queue.indexOf(entry) + 1} / ${queue.length}` : "";
+    if (entry?.kind === "remote") {
+      const { item } = entry;
+      view = {
+        kind: "attention",
+        heading: `${item.sourceName.toUpperCase()} · ${LEVEL_WORDS[item.level]}`,
+        status: LEVEL_STATUS[item.level],
+        label: item.title,
+        position,
+        focused: false,
+        // Only items some deck can open get the hint; the rest are just shown.
+        action: item.openUrl ? "PRESS DIAL 2" : "",
+        ...(item.detail ? { message: item.detail } : {})
+      };
+    } else {
+      const block = entry?.block;
+      view = block
+        ? {
+            kind: "attention",
+            heading: blockedLabel(block),
+            status: block.status,
+            label: blockIdentity(block, snapshot, "THREAD").primary,
+            position,
+            focused: block.block_id === snapshot?.focused_block_id,
+            ...(block.message ? { message: block.message } : {})
+          }
+        : { kind: "clear" };
+    }
   } else if (command.active) {
     view = { kind: "command", label: command.targetLabel };
   } else if (strip.takeover === "page") {
@@ -1441,3 +1505,20 @@ streamDeck.actions.registerAction(new DisplayDialAction());
 streamDeck.actions.registerAction(new AnswerDialAction());
 streamDeck.connect();
 rex.start();
+board.subscribe(() => {
+  streamDeck.logger.info(`deck-attention: ${board.items.length} item(s) from other decks`);
+  inbox.refresh();
+});
+board.start();
+// Another deck opens one of Rex's panes: show Rex Deck+ and focus the pane, as the Inbox would.
+streamDeck.system.onDidReceiveDeepLink((event) => {
+  const ref = event.url.queryParameters.get("ref");
+  streamDeck.logger.info(`Deep link ${event.url.path} for ${ref ?? "nothing"}`);
+  if (event.url.path !== "/attention/open" || !ref) return;
+  const device = streamDeck.devices.find((item) => item.type === DeviceType.StreamDeckPlus && item.isConnected);
+  if (device) void streamDeck.profiles.switchToProfile(device.id, REX_DECK_PROFILE);
+  inbox.open(ref);
+  void deck.get()
+    .then((settings) => rex.focusBlock(ref, settings.raiseApp))
+    .catch((error) => streamDeck.logger.error(`Couldn't open pane from another deck: ${String(error)}`));
+});
