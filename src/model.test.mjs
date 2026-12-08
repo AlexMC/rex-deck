@@ -165,17 +165,22 @@ test("the inbox lists blocked, then failed, then finished panes", () => {
 test("a finished pane turns idle once you have looked at it, until it finishes again", () => {
   const block = (block_id, status, since, focused = false) => ({ block_id, session_id: "s", window_id: "w", status, since, focused });
   const seen = { "block:closed": "old" };
-  const first = { sessions: [], windows: [], blocks: [block("block:a", "done", "t1"), block("block:b", "done", "t1", true)] };
-  assert.equal(applySeen(first, seen), true);
-  assert.deepEqual(seen, { "block:b": "t1" }, "the closed pane is forgotten and the focused one is seen");
-  assert.deepEqual(first.blocks.map((item) => item.status), ["done", "idle"]);
+  const away = { sessions: [], windows: [], blocks: [block("block:a", "done", "t1"), block("block:b", "done", "t1", true)] };
+  assert.deepEqual(applySeen(away, seen, false), { changed: true, waiting: true }, "the closed pane is forgotten");
+  assert.deepEqual(seen, {}, "selected in a Rex you aren't looking at is not seen");
+  assert.deepEqual(away.blocks.map((item) => item.status), ["done", "done"]);
+
+  const back = { sessions: [], windows: [], blocks: [block("block:a", "done", "t1"), block("block:b", "done", "t1", true)] };
+  assert.deepEqual(applySeen(back, seen, true), { changed: true, waiting: false });
+  assert.deepEqual(seen, { "block:b": "t1" }, "it is seen once Rex comes into view with it selected");
+  assert.deepEqual(back.blocks.map((item) => item.status), ["done", "idle"]);
 
   const later = { sessions: [], windows: [], blocks: [block("block:a", "done", "t1"), block("block:b", "done", "t1")] };
-  assert.equal(applySeen(later, seen), false);
+  assert.deepEqual(applySeen(later, seen, false), { changed: false, waiting: false });
   assert.deepEqual(later.blocks.map((item) => item.status), ["done", "idle"], "looking away keeps it seen");
 
   const again = { sessions: [], windows: [], blocks: [block("block:a", "done", "t1"), block("block:b", "done", "t2")] };
-  applySeen(again, seen);
+  applySeen(again, seen, true);
   assert.deepEqual(again.blocks.map((item) => item.status), ["done", "done"], "a new done record needs a new look");
   assert.equal(statusFromRecords([{ state: "done", updated_at: "t9" }]).since, "t9");
 });

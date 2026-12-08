@@ -47,6 +47,8 @@ type BridgeMessage =
 const REX_APP_BUNDLE_ID = "com.superlogical.rex";
 const RESTART_DELAY_MS = 2000;
 const PIN_REQUEST_POLL_MS = 1000;
+/** How often to check whether Rex is in front, only while a finished pane waits to be seen. */
+const FRONT_POLL_MS = 1000;
 
 const installedRexPath = (() => {
   try {
@@ -98,6 +100,10 @@ export class RexBridge {
   private signature = "";
   /** Patches before the first full snapshot would show a partial picture. */
   private synced = false;
+  /** Whether Rex is the front app on an unlocked screen; kept current only while `frontTimer` runs. */
+  private rexInView = false;
+  private frontTimer: NodeJS.Timeout | undefined;
+  private frontCheckFailed = false;
 
   constructor(private readonly log: { info: LogSink; error: LogSink }) {}
 
@@ -276,12 +282,46 @@ export class RexBridge {
       this.currentSessionId = attached ?? this.sessions.keys().next().value;
     }
     const snapshot = snapshotFromSessions(this.sessions.values(), this.currentSessionId);
-    if (applySeen(snapshot, this.seen)) void this.saveSeen();
+    const seen = applySeen(snapshot, this.seen, this.rexInView);
+    if (seen.changed) void this.saveSeen();
+    this.watchFront(seen.waiting);
     const signature = JSON.stringify(snapshot);
     this.snapshot = snapshot;
     if (signature === this.signature) return;
     this.signature = signature;
     this.emit();
+  }
+
+  /** Polls the front app while a finished pane is selected in a Rex you aren't looking at. */
+  private watchFront(waiting: boolean): void {
+    if (waiting === Boolean(this.frontTimer)) return;
+    if (!waiting) {
+      clearInterval(this.frontTimer);
+      this.frontTimer = undefined;
+      this.rexInView = false;
+      return;
+    }
+    this.frontTimer = setInterval(() => void this.checkFront(), FRONT_POLL_MS);
+    void this.checkFront();
+  }
+
+  private async checkFront(): Promise<void> {
+    let inView: boolean;
+    try {
+      const [{ stdout: front }, { stdout: loginSession }] = await Promise.all([
+        run("/usr/bin/lsappinfo", ["front"]),
+        run("/usr/sbin/ioreg", ["-n", "Root", "-d1"])
+      ]);
+      const { stdout: app } = await run("/usr/bin/lsappinfo", ["info", "-only", "bundleid", front.trim()]);
+      inView = app.includes(`"${REX_APP_BUNDLE_ID}"`) && !loginSession.includes('"CGSSessionScreenIsLocked"=Yes');
+    } catch (error) {
+      if (!this.frontCheckFailed) this.log.error(`Couldn't tell whether Rex is in front, so a selected pane counts as seen: ${String(error)}`);
+      this.frontCheckFailed = true;
+      inView = true;
+    }
+    if (!this.frontTimer || inView === this.rexInView) return;
+    this.rexInView = inView;
+    this.rebuild();
   }
 
   private saveSeen(): Promise<void> {

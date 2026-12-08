@@ -341,11 +341,14 @@ const attentionStatuses: Partial<Record<AgentStatus, true>> = { blocked: true, e
 export type SeenRecords = Record<string, string>;
 
 /**
- * Rex keeps a "done" record until you type in its pane. The deck counts a finished pane as seen once
- * it has been focused after finishing, and shows it as idle from then on. Returns whether `seen` changed.
+ * Rex keeps a "done" record until you type in its pane. The deck counts a finished pane as seen once it is the
+ * selected pane while Rex is in view (`inView`: Rex is the front app), and shows it as idle from then on. A pane
+ * that finishes while selected in a Rex you aren't looking at stays finished. `waiting` reports such a pane, so
+ * the caller knows to watch for Rex coming into view.
  */
-export function applySeen(snapshot: RexSnapshot, seen: SeenRecords): boolean {
+export function applySeen(snapshot: RexSnapshot, seen: SeenRecords, inView: boolean): { changed: boolean; waiting: boolean } {
   let changed = false;
+  let waiting = false;
   const live = new Set(snapshot.blocks.map((block) => block.block_id));
   for (const blockId of Object.keys(seen)) {
     if (live.has(blockId)) continue;
@@ -355,12 +358,16 @@ export function applySeen(snapshot: RexSnapshot, seen: SeenRecords): boolean {
   for (const block of snapshot.blocks) {
     if (block.status !== "done" || !block.since) continue;
     if (block.focused && seen[block.block_id] !== block.since) {
-      seen[block.block_id] = block.since;
-      changed = true;
+      if (inView) {
+        seen[block.block_id] = block.since;
+        changed = true;
+      } else {
+        waiting = true;
+      }
     }
     if (seen[block.block_id] === block.since) block.status = "idle";
   }
-  return changed;
+  return { changed, waiting };
 }
 
 /** Blocks that wait on the user: blocked first, then failed, then finished and not yet looked at (see applySeen). */

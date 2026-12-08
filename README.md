@@ -42,7 +42,7 @@ This builds the plugin, links it into Stream Deck, restarts it, and offers the *
 
 Each thread key is a small arcade cabinet: the bar on top names the program in the pane (OMP, CLAUDE-CODE), under it the pane's name, a pixel picture and word for its state, and the last thing the agent said. The frame's color is what the program reports through Rex's [Program Status Protocol](https://www.superlogical.com/rex/docs/build/program-status): blue with a running dino for working, yellow for NEEDS YOU, green for DONE, red for FAILED, grey for IDLE, and dim grey SHELL for a terminal that reports nothing. Agents such as Claude Code and omp report this on their own.
 
-Rex keeps a pane "finished" until you type in it. The deck counts it as seen once you've had it focused after it finished, and shows it as idle from then on, until it finishes again. What it has seen is kept in `~/.local/state/rex-deck/seen.json`.
+Rex keeps a pane "finished" until you type in it. The deck counts it as seen once it is the selected pane while Rex is the front app on an unlocked screen, and shows it as idle from then on, until it finishes again. A pane that finishes while selected in a Rex you aren't looking at (another Space, another app in front, the screen locked) stays finished until you come back to it. What it has seen is kept in `~/.local/state/rex-deck/seen.json`.
 
 Continue, Status, and Verify type a prompt into the pane and press Return. Stop sends Escape to coding agents, which interrupts them, and Ctrl+C to anything else.
 
