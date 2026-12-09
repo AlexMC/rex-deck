@@ -70,7 +70,7 @@
       "Controllers": ["Encoder"],
       "Encoder": {
         "layout": "$A0",
-        "TriggerDescription": { "Rotate": "Switch page or Inbox item", "Push": "Return to page one; hold to go back to your previous profile" }
+        "TriggerDescription": { "Rotate": "Pages", "Push": "Page one; hold: go back" }
       },
       "States": [{ "Image": "imgs/key" }]
     },
@@ -81,7 +81,7 @@
       "Controllers": ["Encoder"],
       "Encoder": {
         "layout": "$A0",
-        "TriggerDescription": { "Push": "Open the selected Inbox pane in Rex" }
+        "TriggerDescription": { "Push": "Open Inbox item" }
       },
       "States": [{ "Image": "imgs/key" }]
     },
@@ -92,7 +92,7 @@
       "Controllers": ["Encoder"],
       "Encoder": {
         "layout": "$A0",
-        "TriggerDescription": { "Rotate": "Preview recent panes", "Push": "Focus previewed pane" }
+        "TriggerDescription": { "Rotate": "Recent", "Push": "Focus pane" }
       },
       "States": [{ "Image": "imgs/key" }]
     },
@@ -103,7 +103,7 @@
       "Controllers": ["Encoder"],
       "Encoder": {
         "layout": "$A0",
-        "TriggerDescription": { "Rotate": "Open, browse, or change a setting", "Push": "Open, edit, or finish" }
+        "TriggerDescription": { "Rotate": "Settings", "Push": "Open, edit, finish", "Touch": "Wake the dino" }
       },
       "States": [{ "Image": "imgs/key" }]
     }

@@ -13,6 +13,8 @@ import streamDeck, {
   type WillAppearEvent
 } from "@elgato/streamdeck";
 import { AttentionBoard, AttentionPublisher, type BoardItem, type Level, openItem } from "deck-attention";
+// The SDK sends a property-inspector message only while its inspector shows; Pocket Deck's glances need the raw command.
+import { connection } from "../node_modules/@elgato/streamdeck/dist/plugin/connection.js";
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -47,13 +49,18 @@ import {
 } from "./model.js";
 import { RemoteControlOffError, RexBridge } from "./rex.js";
 import { DEFAULT_THEME, themeNamed, themeNames } from "./themes.js";
+import type { DialGlance, Glance } from "./glance.js";
 import {
   currentBlock,
   dialSvg,
+  type GlanceKind,
+  keyGlance,
   keySvg,
+  type KeyView,
   logoMarkup,
   MOTION_CYCLE_FRAMES,
   oledForeground,
+  stripGlance,
   stripRegionSvg,
   type StripView
 } from "./render.js";
@@ -83,6 +90,8 @@ let theme: ResolvedThemeSnapshot | null = themeNamed(DEFAULT_THEME) ?? null;
 const transientKeyFeedback = new Set<string>();
 const transientDialFeedback = new Set<string>();
 const lastKeyImage = new Map<string, string>();
+/** The glance last sent to Pocket Deck for each action, as JSON. */
+const lastGlance = new Map<string, string>();
 const motionVariants = [
   { id: "darken", name: "DARK" },
   { id: "lighten", name: "LIGHT" },
@@ -223,10 +232,42 @@ class InboxState {
 
 // ---- deck-attention: Rex's panes are this deck's own Inbox; other sources' items follow them.
 
-/** Rex Deck publishes no items of its own: Rex does. It offers to open Rex's panes, through its deep link. */
-const attentionHandler = new AttentionPublisher(PLUGIN, "Rex Deck", {
-  handles: { [REX_SOURCE]: `streamdeck://plugins/message/${PLUGIN}/attention/open?ref={ref}&streamdeck=hidden` }
-});
+const STREAM_DECK_LINKS = "streamdeck://plugins/message";
+/** Pocket Deck sets its own deep-link prefix when it runs this plugin. */
+const POCKET_LINKS = process.env.POCKET_DECK_LINKS;
+/** Deep links start here. */
+const LINKS = POCKET_LINKS || STREAM_DECK_LINKS;
+/** Pocket Deck sets 0 when it runs this copy alongside Stream Deck's, which publishes. */
+const PUBLISH = process.env.POCKET_DECK_PUBLISH !== "0";
+
+/**
+ * Rex Deck publishes no items of its own: Rex does. It offers to open Rex's panes, through its deep link.
+ * It does so only while a Stream Deck+ is connected: otherwise Pocket Deck runs its own copy, which owns the source file.
+ */
+let attentionHandler: AttentionPublisher | undefined;
+
+function followStreamDeckPlus(): void {
+  const connected = PUBLISH && streamDeck.devices.find((item) => item.type === DeviceType.StreamDeckPlus && item.isConnected) !== undefined;
+  if (connected && !attentionHandler) {
+    attentionHandler = new AttentionPublisher(PLUGIN, "Rex Deck", {
+      handles: { [REX_SOURCE]: `${LINKS}/${PLUGIN}/attention/open?ref={ref}&streamdeck=hidden` }
+    });
+    streamDeck.logger.info("deck-attention: offering Rex's panes while a Stream Deck+ is connected");
+  } else if (!connected && attentionHandler) {
+    // A closed publisher can't reopen; the next connect makes a new one.
+    attentionHandler.close();
+    attentionHandler = undefined;
+    streamDeck.logger.info("deck-attention: no Stream Deck+ connected, left the bus to Pocket Deck");
+  }
+}
+
+/** Under Pocket Deck, another deck's Stream Deck link opens that deck's Pocket Deck copy instead. */
+function openBoardItem(item: BoardItem): Promise<void> {
+  const prefix = `${STREAM_DECK_LINKS}/`;
+  if (!POCKET_LINKS || !item.openUrl?.startsWith(prefix)) return openItem(item);
+  return openItem({ ...item, openUrl: `${POCKET_LINKS}/${item.openUrl.slice(prefix.length)}` });
+}
+
 const board = new AttentionBoard({ exclude: [PLUGIN, REX_SOURCE] });
 
 type InboxEntry = { kind: "block"; id: string; block: BlockSnapshot } | { kind: "remote"; id: string; item: BoardItem };
@@ -643,11 +684,11 @@ class PinnedThreadAction extends SingletonAction {
       await deck.update((settings) => {
         settings.pages[settings.pageIndex].pins[slot] = null;
       });
-      await renderKey(action, keySvg({ label: "THREAD UNPINNED", feedback: "success" }, theme));
+      await renderKey(action, { label: "THREAD UNPINNED", feedback: "success" });
       await sleep(500);
     } catch (error) {
       streamDeck.logger.error(`Pinned thread hold failed: ${String(error)}`);
-      await renderKey(action, keySvg({ label: "FAILED", detail: "LET GO", slot, danger: true }, theme));
+      await renderKey(action, { label: "FAILED", detail: "LET GO", slot, danger: true });
     }
   }
 
@@ -684,33 +725,33 @@ class PinnedThreadAction extends SingletonAction {
     if (transientKeyFeedback.has(action.id)) return;
     if (pinChooser.block) {
       const occupied = pinnedPage(settings).pins[slot];
-      return renderKey(action, keySvg({
+      return renderKey(action, {
         label: occupied ? "OCCUPIED" : "PIN HERE",
         context: `SLOT ${slot + 1}`,
         detail: occupied ? "UNPIN FIRST" : "PRESS PLACE",
         slot,
         danger: Boolean(occupied)
-      }, theme));
+      });
     }
     if (command.active) {
-      if (slot === 4) return renderKey(action, keySvg({ label: "", blank: true }, theme));
+      if (slot === 4) return renderKey(action, { label: "", blank: true });
       const labels = ["CONTINUE", "STATUS", "VERIFY", "ZOOM", "", "STOP"];
       const target = rex.snapshot?.blocks.find((block) => block.block_id === command.targetBlockId);
       const details = ["PROMPT", "PROMPT", "PROMPT", "REX", "", interruptKey(target) === "escape" ? "ESC" : "CTRL+C"];
       const armed = slot === 5 && command.stopArmed;
-      return renderKey(action, keySvg({
+      return renderKey(action, {
         label: armed ? "STOP AGAIN" : labels[slot],
         context: armed ? "PRESS AGAIN" : details[slot],
         slot,
         danger: armed
-      }, theme));
+      });
     }
     const { pin, block } = slotView(settings, slot);
-    if (!pin && !block && settings.pageIndex === LIVE_PAGE) return renderKey(action, keySvg({ label: "", blank: true }, theme));
-    return renderKey(action, keySvg({
+    if (!pin && !block && settings.pageIndex === LIVE_PAGE) return renderKey(action, { label: "", blank: true });
+    return renderKey(action, {
       ...threadKey(slot, pin, block),
       flash: blink.on && block?.status === "blocked" && !block.focused
-    }, theme));
+    });
   }
 
   private async renderAll(): Promise<void> {
@@ -738,13 +779,13 @@ class PinnedThreadAction extends SingletonAction {
         const view = slot === null ? undefined : slotView(settings, slot);
         const block = view?.block;
         if (slot === null || block?.status !== "working") return [];
-        return [renderKey(item, keySvg({
+        return [renderKey(item, {
           ...threadKey(slot, view?.pin ?? null, block),
           workingFrame: this.animationFrame,
           workingMotion: settings.workingMotion,
           workingWidth: settings.motionWidth,
           workingIntensity: settings.motionIntensity
-        }, theme))];
+        })];
       }));
     } finally {
       this.keyAnimationBusy = false;
@@ -823,7 +864,7 @@ class AttentionAction extends SingletonAction {
 
   private render(action: KeyAction): Promise<void> {
     if (transientKeyFeedback.has(action.id)) return Promise.resolve();
-    return renderKey(action, keySvg(inboxKeyView("INBOX"), theme));
+    return renderKey(action, inboxKeyView("INBOX", true));
   }
 
   private async renderAll(): Promise<void> {
@@ -833,12 +874,20 @@ class AttentionAction extends SingletonAction {
   }
 }
 
-/** The Inbox count with blocked, finished, and working tallies, as the Inbox and Open Rex Deck keys show it. */
-function inboxKeyView(label: string) {
+/**
+ * The Inbox count with blocked, finished, and working tallies, as the Inbox and Open Rex Deck keys show it. Inside
+ * the deck the Inbox also counts other decks' items; the Open key, on other profiles, counts only Rex's panes, so one
+ * item never lights up two decks' keys there.
+ */
+function inboxKeyView(label: string, otherDecks: boolean): KeyView {
   const queue = attentionBlocks(rex.snapshot);
-  const remote = board.items;
+  const remote = otherDecks ? board.items : [];
   const blocks = rex.snapshot?.blocks ?? [];
   const count = (...statuses: AgentStatus[]) => blocks.filter((block) => statuses.includes(block.status)).length;
+  const waiting: NonNullable<KeyView["waiting"]> = {};
+  for (const status of [...queue.map((block) => block.status), ...remote.map((item) => LEVEL_STATUS[item.level])]) {
+    if (status === "blocked" || status === "error" || status === "done") waiting[status] = (waiting[status] ?? 0) + 1;
+  }
   return {
     label,
     count: queue.length + remote.length,
@@ -848,6 +897,7 @@ function inboxKeyView(label: string) {
       { status: "done" as const, count: count("done") },
       { status: "working" as const, count: count("working") }
     ],
+    waiting,
     flash: blink.on && (queue.some((block) => block.status === "blocked" && !block.focused) || remote.some((item) => item.level === "needs-you"))
   };
 }
@@ -862,7 +912,6 @@ class OpenDeckAction extends SingletonAction {
     super();
     rex.subscribe(() => void this.renderAll());
     blink.subscribe(() => void this.renderAll());
-    inbox.subscribe(() => void this.renderAll());
   }
 
   override onWillAppear(event: WillAppearEvent): Promise<void> | void {
@@ -880,7 +929,7 @@ class OpenDeckAction extends SingletonAction {
 
   private render(action: KeyAction): Promise<void> {
     if (transientKeyFeedback.has(action.id)) return Promise.resolve();
-    return renderKey(action, keySvg(inboxKeyView("REX DECK"), theme));
+    return renderKey(action, inboxKeyView("REX DECK", false));
   }
 
   private async renderAll(): Promise<void> {
@@ -935,11 +984,11 @@ class CommandAction extends SingletonAction {
     if (transientKeyFeedback.has(action.id)) return Promise.resolve();
     if (pinChooser.block) {
       const identity = blockIdentity(pinChooser.block, rex.snapshot, pinChooser.block.block_id);
-      return renderKey(action, keySvg({ label: "CANCEL", context: "PIN MODE", detail: identity.primary }, theme));
+      return renderKey(action, { label: "CANCEL", context: "PIN MODE", detail: identity.primary });
     }
-    if (inbox.active) return renderKey(action, keySvg({ label: "BACK", context: "INBOX", detail: "RETURN" }, theme));
-    if (command.active) return renderKey(action, keySvg({ label: "BACK" }, theme));
-    return renderKey(action, keySvg({ label: "PRESS START", context: "ACTIONS" }, theme));
+    if (inbox.active) return renderKey(action, { label: "BACK", context: "INBOX", detail: "RETURN" });
+    if (command.active) return renderKey(action, { label: "BACK" });
+    return renderKey(action, { label: "PRESS START", context: "ACTIONS" });
   }
 
   private async renderAll(): Promise<void> {
@@ -1059,7 +1108,7 @@ class AttentionDialAction extends SingletonAction {
     if (entry.kind === "remote") {
       // Another deck's item: its owner opens it, switching the Stream Deck to its own profile.
       try {
-        await openItem(entry.item);
+        await openBoardItem(entry.item);
       } catch (error) {
         streamDeck.logger.error(`Couldn't open ${entry.item.sourceName} item: ${String(error)}`);
         await showDialError(event.action, "CAN'T OPEN", entry.item.sourceName.toUpperCase(), () => this.render(event.action));
@@ -1305,7 +1354,9 @@ async function renderStrip(action: DialAction, region: number): Promise<void> {
     };
   }
   view.timeout = activeTimeoutProgress();
-  return action.setFeedback({ "full-canvas": svgImage(stripRegionSvg(region, view, theme)) });
+  await action.setFeedback({ "full-canvas": svgImage(stripRegionSvg(region, view, theme)) });
+  // The Pages dial speaks for the strip in Pocket Deck's status line; the other dials add nothing to it.
+  if (region === 0) await publishGlance(action, () => stripGlance(view));
 }
 
 function activeTimeoutProgress(): number {
@@ -1394,7 +1445,7 @@ async function showKeyError(
 ): Promise<void> {
   transientKeyFeedback.add(action.id);
   try {
-    await renderKey(action, keySvg({ label, detail, slot, danger: true }, theme));
+    await renderKey(action, { label, detail, slot, danger: true });
     await sleep(700);
   } finally {
     transientKeyFeedback.delete(action.id);
@@ -1409,7 +1460,7 @@ async function showKeySuccess(
 ): Promise<void> {
   transientKeyFeedback.add(action.id);
   try {
-    await renderKey(action, keySvg({ label, feedback: "success" }, theme));
+    await renderKey(action, { label, feedback: "success" });
     await sleep(500);
   } finally {
     transientKeyFeedback.delete(action.id);
@@ -1433,12 +1484,35 @@ function keySlot(action: KeyAction): number | null {
   return coordinates ? slotForCoordinates(coordinates.column, coordinates.row) : null;
 }
 
+const GLANCE_KINDS: Partial<Record<string, GlanceKind>> = {
+  [`${PLUGIN}.pin`]: "pin",
+  [`${PLUGIN}.attention`]: "inbox",
+  [`${PLUGIN}.open`]: "open",
+  [`${PLUGIN}.command`]: "actions"
+};
+
 /** Stream Deck redraws a key on every setImage, so unchanged images aren't sent again. */
-async function renderKey(action: KeyAction, image: string): Promise<void> {
-  const data = svgImage(image);
-  if (lastKeyImage.get(action.id) === data) return;
-  lastKeyImage.set(action.id, data);
-  await Promise.all([action.setImage(data), action.setTitle()]);
+async function renderKey(action: KeyAction, view: KeyView): Promise<void> {
+  const data = svgImage(keySvg(view, theme));
+  if (lastKeyImage.get(action.id) !== data) {
+    lastKeyImage.set(action.id, data);
+    await Promise.all([action.setImage(data), action.setTitle()]);
+  }
+  const kind = GLANCE_KINDS[action.manifestId];
+  if (kind) await publishGlance(action, () => keyGlance(view, kind));
+}
+
+/**
+ * Under Pocket Deck, tells it what a key or dial means, after drawing it, whenever that changed. Never under the
+ * Stream Deck app, which would hand the message to a property inspector.
+ */
+async function publishGlance(action: KeyAction | DialAction, glance: () => Glance | DialGlance | null): Promise<void> {
+  if (!POCKET_LINKS) return;
+  const value = glance();
+  const json = JSON.stringify(value);
+  if (lastGlance.get(action.id) === json) return;
+  lastGlance.set(action.id, json);
+  await connection.send({ event: "sendToPropertyInspector", context: action.id, payload: { pocketDeck: { glance: value } } });
 }
 
 function svgImage(svg: string): string {
@@ -1483,6 +1557,7 @@ async function logStartupState(): Promise<void> {
 async function replayDeck(reason: string): Promise<void> {
   try {
     lastKeyImage.clear();
+    lastGlance.clear();
     await deck.reload();
     streamDeck.logger.info(`Deck state reloaded after ${reason}`);
   } catch (error) {
@@ -1493,7 +1568,13 @@ async function replayDeck(reason: string): Promise<void> {
 }
 
 streamDeck.logger.setLevel("info");
-streamDeck.devices.onDeviceDidConnect(() => void replayDeck("device connect"));
+streamDeck.devices.onDeviceDidConnect(() => {
+  followStreamDeckPlus();
+  void replayDeck("device connect");
+});
+streamDeck.devices.onDeviceDidDisconnect(() => followStreamDeckPlus());
+// Pocket Deck forgets a glance when its action disappears; the next appearance sends it again.
+streamDeck.actions.onWillDisappear((event) => lastGlance.delete(event.action.id));
 streamDeck.system.onSystemDidWakeUp(() => void replayDeck("system wake"));
 streamDeck.actions.registerAction(new PinnedThreadAction());
 streamDeck.actions.registerAction(new AttentionAction());

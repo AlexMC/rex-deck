@@ -30,7 +30,7 @@ import {
   wrappedIndex
 } from "./model.ts";
 import { themeNamed, themeNames } from "../.preview/themes.js";
-import { dialSvg, keySvg, logoMarkup, stripRegionSvg } from "../.preview/render.js";
+import { dialSvg, keyGlance, keySvg, logoMarkup, stripGlance, stripRegionSvg } from "../.preview/render.js";
 import { DINO_WIDTH, dinoRows, pixelText, pixelTextCells, sprite, steppedFrame } from "../.preview/pixel.js";
 
 const TERMINAL = "com.superlogical.terminal";
@@ -454,4 +454,45 @@ test("the touch strip shows each view with pixel headings", () => {
   assert.match(settings, />WORKING MOTION<\/text>.*>RAINBOW<\/text>.*>DIAL TURN<\/text><text[^>]*>BROWSE<\/text>.*>DIAL HOLD<\/text><text[^>]*>EXIT<\/text>/s);
   assert.ok(stripRegionSvg(3, { kind: "settings", editing: true, name: "THEME", value: "NORD", position: "6/7" }).includes(heading("EDITING 6/7", 24, "#ffffff")));
   assert.doesNotMatch(`${page}${attention}${recent}${settings}`, /<style|class=|font:|<tspan|<filter/);
+});
+
+test("glances describe each key from the view it is drawn from", () => {
+  const blocked = { label: "bytes-bolts", slot: 2, status: "blocked", app: "claude-code", note: "Approve rm -rf?" };
+  const expected = { tag: "claude-code", title: "bytes-bolts", state: "NEEDS YOU", detail: "Approve rm -rf?", tone: "blocked", glyph: "!", blink: true };
+  assert.deepEqual(keyGlance(blocked, "pin"), expected);
+  assert.deepEqual(keyGlance({ ...blocked, flash: true }, "pin"), expected, "the blink's flash frame is the same glance");
+  const working = { label: "rex-deck", slot: 0, status: "working", app: "omp", note: "Build plugin" };
+  assert.deepEqual(keyGlance({ ...working, workingFrame: 3 }, "pin"), keyGlance({ ...working, workingFrame: 9 }, "pin"), "animation frames don't resend");
+  assert.deepEqual(keyGlance({ label: "cargo-build", status: "error", app: "cargo" }, "pin"), { tag: "cargo", title: "cargo-build", state: "FAILED", tone: "error", glyph: "✕", blink: true });
+  assert.equal(keyGlance({ label: "gone", status: "offline" }, "pin").tone, "off");
+  assert.equal(keyGlance({ label: "x".repeat(200), status: "idle", note: "y".repeat(200) }, "pin").detail.length, 80, "long messages fit Pocket Deck's limit");
+  assert.deepEqual(keyGlance({ label: "", slot: 3, empty: true }, "pin"), {
+    tag: "slot 4", title: "Pin a pane", state: "EMPTY", detail: "Press to pin the focused pane", tone: "empty", glyph: "+"
+  });
+  assert.equal(keyGlance({ label: "", blank: true }, "pin"), null, "a blank key clears its glance");
+
+  const inbox = { label: "INBOX", count: 3, status: "blocked", tally: [], waiting: { done: 1, error: 1, blocked: 1 } };
+  assert.deepEqual(keyGlance(inbox, "inbox"), {
+    tag: "inbox", title: "Inbox", state: "3 WAITING", detail: "1 needs you · 1 failed · 1 done", tone: "blocked", glyph: "3", summary: true
+  });
+  assert.equal(keyGlance({ ...inbox, waiting: { done: 2 } }, "inbox").tone, "done");
+  assert.deepEqual(keyGlance({ label: "REX DECK", count: 0, waiting: {} }, "open"), {
+    tag: "rex", title: "Rex Deck", state: "CLEAR", tone: "idle", glyph: "0", summary: true
+  });
+
+  assert.deepEqual(keyGlance({ label: "PRESS START", context: "ACTIONS" }, "actions"), {
+    tag: "actions", title: "Actions", state: "PRESS START", tone: "actions", glyph: "▶"
+  });
+  assert.deepEqual(keyGlance({ label: "CONTINUE", context: "PROMPT", slot: 0 }, "pin"), {
+    tag: "slot 1", title: "Continue", state: "PROMPT", tone: "actions", glyph: "▶"
+  });
+  assert.equal(keyGlance({ label: "NO TARGET", detail: "FOCUS THREAD", danger: true }, "actions").tone, "error");
+});
+
+test("the Pages dial's glance is the strip's status line", () => {
+  const idle = { kind: "idle", logo: "", page: "Page 1", label: "rex-deck", status: "working", frame: 2, timeout: 0.4 };
+  assert.deepEqual(stripGlance(idle), { line: "Page 1 · rex-deck" });
+  assert.deepEqual(stripGlance({ ...idle, frame: 5, timeout: 0 }), stripGlance(idle), "animation and timeout bars don't resend");
+  assert.ok(stripGlance({ ...idle, label: "a-very-long-pane-title-that-keeps-going-on" }).line.length <= 40);
+  assert.deepEqual(stripGlance({ kind: "settings", editing: false, name: "WORKING MOTION", value: "RAINBOW", position: "2/7" }), { line: "Working motion · RAINBOW" });
 });

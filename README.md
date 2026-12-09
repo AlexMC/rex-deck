@@ -36,7 +36,7 @@ This builds the plugin, links it into Stream Deck, restarts it, and offers the *
 | Dial 3 | Preview recently focused panes; press to focus the previewed one |
 | Dial 4 | Settings: animation, focus flash, theme, and whether pressing a key brings Rex to the front. Turn to browse, press to edit, hold to exit. |
 
-To move between Rex Deck+ and your other Stream Deck profiles, put the **Open Rex Deck** key (in the Rex Deck category) on them. It shows the Inbox count and opens Rex Deck+; holding dial 1 there takes you back. Stream Deck only goes back from a profile the plugin opened, so entering Rex Deck+ any other way (the profile menu, a Switch Profile key) leaves dial 1 saying NO WAY BACK.
+To move between Rex Deck+ and your other Stream Deck profiles, put the **Open Rex Deck** key (in the Rex Deck category) on them. It shows how many of Rex's panes wait on you (not other decks' items, which their own keys show) and opens Rex Deck+; holding dial 1 there takes you back. Stream Deck only goes back from a profile the plugin opened, so entering Rex Deck+ any other way (the profile menu, a Switch Profile key) leaves dial 1 saying NO WAY BACK.
 
 | Inbox: the strip shows what the blocked agent asked | Actions for the focused pane |
 | --- | --- |
@@ -53,6 +53,8 @@ A key shows the pane's tab name when the tab holds only that pane, otherwise its
 ## Other decks
 
 Rex Deck takes part in [deck-attention](https://github.com/AlexMC/deck-attention), a small local bus for what needs you. Its Inbox lists the other decks' items after Rex's panes, and other decks can open Rex's panes: Rex Deck switches to Rex Deck+ and focuses the pane, and holding dial 1 takes you back. For Rex's panes to show in other decks, Rex publishes them itself: run `sh publishers/rex/install.sh` in deck-attention.
+
+Rex Deck also runs in Pocket Deck, a floating Stream Deck+ window for when the hardware isn't connected. While no Stream Deck+ is connected, the copy Stream Deck runs stops offering Rex's panes on the bus, so Pocket Deck's copy can; it picks the bus up again when one connects. Pocket Deck also serves remote panels on other Macs; its copy then runs alongside Stream Deck's, leaves the bus to it, and opens other decks' items in their Pocket Deck copies.
 
 ## How it talks to Rex
 

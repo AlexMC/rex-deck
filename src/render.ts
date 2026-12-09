@@ -9,15 +9,17 @@ import {
   STATE_GLYPHS,
   steppedFrame
 } from "./pixel.js";
+import type { DialGlance, Glance, Tone } from "./glance.js";
 
 const graphemeSegmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-const monoFont = `font-family="Consolas" font-weight="700"`;
+/** Bold system sans: Consolas never shipped on macOS, and without a stack WebKit fell back to Times. */
+const sansFont = `font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-weight="700"`;
 
 export const MOTION_CYCLE_FRAMES = 21;
 
 type KeyStatus = AgentStatus | "offline";
 
-type KeyView = {
+export type KeyView = {
   label: string;
   blank?: boolean;
   /** A count key, such as Inbox: a big number with `label` in the marquee. */
@@ -44,6 +46,8 @@ type KeyView = {
   flash?: boolean;
   /** Small per-status counts under a count key's number. */
   tally?: ReadonlyArray<{ status: AgentStatus; count: number }>;
+  /** What a count key counts that waits for you, by status: its glance's tone and detail. */
+  waiting?: Partial<Record<WaitingStatus, number>>;
 };
 
 export type StripView = (
@@ -118,7 +122,7 @@ export function keySvg(view: KeyView, theme?: ResolvedThemeSnapshot | null): str
       : sprite(STATE_GLYPHS[view.empty ? "empty" : status], (KEY - STATE_GLYPH_SIZE * 3) / 2, 58, 3, accent);
     const word = view.empty ? "PIN" : STATUS_WORDS[status];
     const note = view.note
-      ? `<text x="72" y="131" ${monoFont} font-size="12" fill="${inkSoft}" text-anchor="middle">${escapeXml(truncate(view.note, 17))}</text>`
+      ? `<text x="72" y="131" ${sansFont} font-size="12" fill="${inkSoft}" text-anchor="middle">${escapeXml(truncate(view.note, 17))}</text>`
       : "";
     body = `${view.empty ? "" : threadLabel(view.label, ink)}${glyph}${pixelText(word, KEY / 2, 104, 2, accent)}${note}`;
   } else {
@@ -148,7 +152,7 @@ function fitMarquee(value: string): string {
 function threadLabel(label: string, fill: string): string {
   const name = label.toUpperCase();
   const size = displayWidth(name) <= 10 ? 16 : 14;
-  return `<text x="72" y="48" ${monoFont} font-size="${size}" fill="${fill}" text-anchor="middle">${escapeXml(truncate(name, 13))}</text>`;
+  return `<text x="72" y="48" ${sansFont} font-size="${size}" fill="${fill}" text-anchor="middle">${escapeXml(truncate(name, 13))}</text>`;
 }
 
 /** A key that is only words, such as CONTINUE or PIN HERE: the label wrapped big, a pixel line under it. */
@@ -159,7 +163,7 @@ function textKeyBody(label: string, detail: string | undefined, fill: string, so
   const middle = detail ? 66 : 74;
   const first = middle - ((lines.length - 1) * 26) / 2 + size / 3;
   const text = lines.map((line, index) =>
-    `<text x="72" y="${(first + index * 26).toFixed(1)}" ${monoFont} font-size="${size}" fill="${fill}" text-anchor="middle">${escapeXml(line)}</text>`
+    `<text x="72" y="${(first + index * 26).toFixed(1)}" ${sansFont} font-size="${size}" fill="${fill}" text-anchor="middle">${escapeXml(line)}</text>`
   ).join("");
   return `${text}${detail ? pixelText(fitMarquee(detail), KEY / 2, 116, MARQUEE_SCALE, soft) : ""}`;
 }
@@ -193,8 +197,8 @@ export function dialSvg(
   return `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100" viewBox="0 0 200 100">
     <rect width="200" height="100" fill="#000000"/>
     <rect x="0" y="0" width="5" height="100" fill="${accent}"/>
-    <text x="18" y="32" ${monoFont} font-size="20" fill="${subtext}" letter-spacing=".2">${escapeXml(title.toUpperCase())}</text>
-    <text x="18" y="73" ${monoFont} font-size="28" fill="${text}">${escapeXml(truncate(value, 10))}</text>
+    <text x="18" y="32" ${sansFont} font-size="18" fill="${subtext}" letter-spacing=".2">${escapeXml(title.toUpperCase())}</text>
+    <text x="18" y="73" ${sansFont} font-size="28" fill="${text}">${escapeXml(truncate(value, 10))}</text>
   </svg>`;
 }
 
@@ -216,7 +220,7 @@ export function stripRegionSvg(
       break;
     case "page":
       content = `${stripWash(accent)}${stripHeading(view.position, 28, subtext)}
-        <text x="28" y="74" ${monoFont} font-size="44" fill="${text}">${escapeXml(truncate(view.name, 13))}</text>
+        <text x="28" y="74" ${sansFont} font-size="44" fill="${text}">${escapeXml(truncate(view.name, 13))}</text>
         ${pageStatusMap(view.slots, theme)}
         ${stripLogo(view.logo)}`;
       break;
@@ -224,37 +228,37 @@ export function stripRegionSvg(
       const tone = statusAppearance(view.status, theme)?.color ?? yellow;
       const action = view.action ?? (view.focused ? "OPEN IN REX" : "PRESS DIAL 2");
       content = `${stripWash(tone)}${stripHeading(view.heading, 28, tone)}
-        <text x="28" y="74" ${monoFont} font-size="42" fill="${text}">${escapeXml(truncate(view.label, 16))}</text>
+        <text x="28" y="74" ${sansFont} font-size="42" fill="${text}">${escapeXml(truncate(view.label, 16))}</text>
         ${stripHeading(view.position, 772, subtext, "end")}
-        ${view.message ? `<text x="772" y="54" ${monoFont} font-size="18" fill="${subtext}" text-anchor="end">${escapeXml(truncate(view.message, 30))}</text>` : ""}
-        ${action ? `<text x="772" y="80" ${monoFont} font-size="21" fill="${text}" text-anchor="end">${escapeXml(action)}</text>` : ""}`;
+        ${view.message ? `<text x="772" y="54" ${sansFont} font-size="18" fill="${subtext}" text-anchor="end">${escapeXml(truncate(view.message, 30))}</text>` : ""}
+        ${action ? `<text x="772" y="80" ${sansFont} font-size="21" fill="${text}" text-anchor="end">${escapeXml(action)}</text>` : ""}`;
       break;
     }
     case "recent":
       content = `${stripWash(accent)}${stripHeading("RECENT THREAD", 28, accent)}
-        <text x="28" y="74" ${monoFont} font-size="42" fill="${text}">${escapeXml(truncate(view.label, 18))}</text>
+        <text x="28" y="74" ${sansFont} font-size="42" fill="${text}">${escapeXml(truncate(view.label, 18))}</text>
         ${stripHeading(view.position, 772, subtext, "end")}
-        <text x="772" y="56" ${monoFont} font-size="18" fill="${subtext}" text-anchor="end">${escapeXml(truncate(view.context ?? "", 20))}</text>
-        <text x="772" y="80" ${monoFont} font-size="21" fill="${text}" text-anchor="end">PRESS DIAL 3</text>`;
+        <text x="772" y="56" ${sansFont} font-size="18" fill="${subtext}" text-anchor="end">${escapeXml(truncate(view.context ?? "", 20))}</text>
+        <text x="772" y="80" ${sansFont} font-size="21" fill="${text}" text-anchor="end">PRESS DIAL 3</text>`;
       break;
     case "clear":
       content = pixelText("ALL CLEAR", 400, 36, 4, text);
       break;
     case "command":
       content = `${stripWash(accent)}${stripHeading("ACTIONS FOR", 28, accent)}
-        <text x="28" y="74" ${monoFont} font-size="42" fill="${text}">${escapeXml(truncate(view.label, 22))}</text>`;
+        <text x="28" y="74" ${sansFont} font-size="42" fill="${text}">${escapeXml(truncate(view.label, 22))}</text>`;
       break;
     case "settings": {
       const control = view.editing
         ? [["DIAL TURN", "CHANGE"], ["DIAL PRESS", "DONE"], ["DIAL HOLD", "EXIT"]]
         : [["DIAL TURN", "BROWSE"], ["DIAL PRESS", "EDIT"], ["DIAL HOLD", "EXIT"]];
       content = `${stripHeading(`${view.editing ? "EDITING" : "SETTINGS"} ${view.position}`, 24, view.editing ? accent : subtext)}
-        <text x="24" y="72" ${monoFont} font-size="34" fill="${text}">${escapeXml(truncate(view.name, 17))}</text>
-        <text x="510" y="72" ${monoFont} font-size="34" fill="${view.editing ? accent : text}" text-anchor="end">${escapeXml(truncate(view.value, 12))}</text>
+        <text x="24" y="72" ${sansFont} font-size="34" fill="${text}">${escapeXml(truncate(view.name, 17))}</text>
+        <text x="510" y="72" ${sansFont} font-size="34" fill="${view.editing ? accent : text}" text-anchor="end">${escapeXml(truncate(view.value, 12))}</text>
         <line x1="575" y1="0" x2="575" y2="100" stroke="${subtext}" stroke-opacity=".45"/>
         ${stripHeading("CONTROLS", 702, subtext, "middle")}
         <line x1="702" y1="29" x2="702" y2="92" stroke="${subtext}" stroke-opacity=".45"/>
-        ${control.map(([input, action], index) => `<text x="590" y="${46 + index * 21}" ${monoFont} font-size="16" fill="${subtext}">${input}</text><text x="716" y="${46 + index * 21}" ${monoFont} font-size="16" fill="${index === 0 ? text : subtext}">${action}</text>`).join("")}`;
+        ${control.map(([input, action], index) => `<text x="590" y="${46 + index * 21}" ${sansFont} font-size="16" fill="${subtext}">${input}</text><text x="716" y="${46 + index * 21}" ${sansFont} font-size="16" fill="${index === 0 ? text : subtext}">${action}</text>`).join("")}`;
       break;
     }
   }
@@ -266,6 +270,106 @@ export function stripRegionSvg(
     <rect width="800" height="100" fill="#000000"/>
     ${content}${timeoutBar}
   </svg>`;
+}
+
+// ---- Glances: what a key or dial means, for Pocket Deck's skins. Built from the same views the pictures are.
+
+type WaitingStatus = "blocked" | "error" | "done";
+
+/** Which key a view is on: the Inbox and Open Rex Deck keys draw the same count view. */
+export type GlanceKind = "pin" | "inbox" | "open" | "actions";
+
+const WAITING_ORDER: readonly WaitingStatus[] = ["blocked", "error", "done"];
+const WAITING_WORDS: Record<WaitingStatus, string> = { blocked: "needs you", error: "failed", done: "done" };
+const STATUS_GLANCES: Record<KeyStatus, { tone: Tone; glyph: string }> = {
+  working: { tone: "working", glyph: "»" },
+  done: { tone: "done", glyph: "✓" },
+  blocked: { tone: "blocked", glyph: "!" },
+  error: { tone: "error", glyph: "✕" },
+  idle: { tone: "idle", glyph: "–" },
+  unknown: { tone: "idle", glyph: "–" },
+  offline: { tone: "off", glyph: "⏻" }
+};
+const KIND_TAGS: Record<GlanceKind, string> = { pin: "rex", inbox: "inbox", open: "rex", actions: "actions" };
+/** Pocket Deck drops glances with fields over 120 characters; agents' messages can be longer. */
+const GLANCE_TEXT = 80;
+
+/** A key's glance; null for a blank key. Animation frames and the blink's flash don't change it. */
+export function keyGlance(view: KeyView, kind: GlanceKind): Glance | null {
+  if (view.blank) return null;
+  if (view.count !== undefined) {
+    const waiting = WAITING_ORDER.filter((status) => view.waiting?.[status]);
+    const detail = waiting.map((status) => `${view.waiting?.[status]} ${WAITING_WORDS[status]}`).join(" · ");
+    return {
+      tag: kind === "open" ? "rex" : "inbox",
+      title: kind === "open" ? "Rex Deck" : "Inbox",
+      state: view.count ? `${view.count} WAITING` : "CLEAR",
+      ...(detail ? { detail } : {}),
+      tone: waiting[0] ?? "idle",
+      glyph: String(view.count),
+      summary: true
+    };
+  }
+  if (view.empty) {
+    return {
+      tag: `slot ${(view.slot ?? 0) + 1}`,
+      title: "Pin a pane",
+      state: "EMPTY",
+      detail: "Press to pin the focused pane",
+      tone: "empty",
+      glyph: "+"
+    };
+  }
+  if (view.status !== undefined) {
+    const { tone, glyph } = STATUS_GLANCES[view.status];
+    return {
+      tag: view.app || "rex",
+      title: truncate(view.label, GLANCE_TEXT),
+      state: STATUS_WORDS[view.status],
+      ...(view.note ? { detail: truncate(view.note, GLANCE_TEXT) } : {}),
+      tone,
+      glyph,
+      ...(tone === "blocked" || tone === "error" ? { blink: true } : {})
+    };
+  }
+  const success = view.feedback === "success";
+  const tone: Tone = success ? "done" : view.danger ? "error" : "actions";
+  const glyph = success ? "✓" : view.danger ? "!" : "▶";
+  if (kind === "actions") {
+    const detail = [view.context === "ACTIONS" ? undefined : view.context && sentenceCase(view.context), view.detail]
+      .filter(Boolean)
+      .join(" · ");
+    return { tag: "actions", title: "Actions", state: view.label, ...(detail ? { detail: truncate(detail, GLANCE_TEXT) } : {}), tone, glyph };
+  }
+  const tag = view.context && view.detail ? view.context : view.slot !== undefined ? `slot ${view.slot + 1}` : KIND_TAGS[kind];
+  return {
+    tag: tag.toLowerCase(),
+    title: sentenceCase(view.label),
+    state: success ? "DONE" : (view.detail ?? view.context ?? view.label).toUpperCase(),
+    tone,
+    glyph
+  };
+}
+
+/** The strip's status line, as the Pages dial reports it. Timeout bars and the dino don't change it. */
+export function stripGlance(view: StripView): DialGlance {
+  return { line: truncate(stripLine(view), 40) };
+}
+
+function stripLine(view: StripView): string {
+  switch (view.kind) {
+    case "idle": return `${view.page} · ${view.label}`;
+    case "page": return view.name;
+    case "attention": return `${view.heading} · ${view.label}`;
+    case "recent": return `Recent · ${view.label}`;
+    case "clear": return "All clear";
+    case "command": return `Actions · ${view.label}`;
+    case "settings": return `${sentenceCase(view.name)} · ${view.value}`;
+  }
+}
+
+function sentenceCase(value: string): string {
+  return `${value.charAt(0).toUpperCase()}${value.slice(1).toLowerCase()}`;
 }
 
 /** A wash of color fading out from the strip's left edge, like the keys' tint. */
@@ -299,7 +403,7 @@ function idleStrip(view: Extract<StripView, { kind: "idle" }>, theme?: ResolvedT
   const tone = statusAppearance(view.status, theme)?.color ?? subtext;
   const indicator = threadStatusIndicator(view.status, view.frame, theme);
   return `${view.status === "idle" || view.status === "unknown" ? "" : stripWash(tone)}${stripHeading(truncate(view.page, 28), 24, subtext)}
-    ${indicator}<text x="60" y="75" ${monoFont} font-size="44" fill="${text}">${escapeXml(truncate(view.label, 22))}</text>
+    ${indicator}<text x="60" y="75" ${sansFont} font-size="44" fill="${text}">${escapeXml(truncate(view.label, 22))}</text>
     ${stripLogo(view.logo, view.dinoFrame, view.dinoRoars, theme)}`;
 }
 
@@ -349,7 +453,7 @@ function dinoRoarBurst(count: number, dinoX: number, theme?: ResolvedThemeSnapsh
   return layouts[count].map(([offset, drop, tilt]) => {
     const x = dinoX + 50 + offset;
     const y = 18 + drop;
-    return `<text x="${x.toFixed(1)}" y="${y}" ${monoFont} font-size="18" fill="${oledForeground(theme, "text")}" text-anchor="middle" transform="rotate(${tilt} ${x.toFixed(1)} ${y})">RAWR!</text>`;
+    return `<text x="${x.toFixed(1)}" y="${y}" ${sansFont} font-size="18" fill="${oledForeground(theme, "text")}" text-anchor="middle" transform="rotate(${tilt} ${x.toFixed(1)} ${y})">RAWR!</text>`;
   }).join("");
 }
 
@@ -498,8 +602,9 @@ function splitLabel(value: string, width: number): string[] {
   return lines.map((line, index) => index < lines.length - 1 && line.endsWith("-") ? line.slice(0, -1) : line);
 }
 
+/** Shrinks with the longest line, so twelve bold capitals still fit inside the key's frame. */
 function labelFontSize(lines: string[]): number {
-  return Math.max(18, 36 - Math.max(...lines.map(displayWidth)) * 1.5);
+  return Math.max(15, 36 - Math.max(...lines.map(displayWidth)) * 1.75);
 }
 
 function splitLabelLine(value: string, width: number): [string, string] {
