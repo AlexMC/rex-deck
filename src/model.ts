@@ -344,8 +344,8 @@ export type SeenRecords = Record<string, string>;
  * Rex keeps a "done" record until you type in its pane. The deck counts a finished pane as seen once it is the
  * selected pane while Rex is in view (`inView`: Rex is the front app), and shows it as idle from then on. A pane
  * that finishes while selected in a Rex you aren't looking at stays finished. `waiting` reports such a pane, so
- * the caller knows to watch for Rex coming into view. Opening a pane from the deck counts as seeing it too
- * (`markOpened`).
+ * the caller knows to watch for Rex coming into view. Opening a pane from the deck, or selecting it in any Rex,
+ * counts as seeing it too (`markOpened`).
  */
 export function applySeen(snapshot: RexSnapshot, seen: SeenRecords, inView: boolean): { changed: boolean; waiting: boolean } {
   let changed = false;
@@ -372,9 +372,10 @@ export function applySeen(snapshot: RexSnapshot, seen: SeenRecords, inView: bool
 }
 
 /**
- * A pane you opened from the deck (its key, the Inbox, the recent panes, another deck's link) counts as seen if it
- * had finished: you chose to look at it, on whichever Mac you pressed. Rex can't tell the deck which Mac's Rex is in
- * front, so the front-app check alone missed panes opened from a panel on another Mac. Returns whether it changed.
+ * A pane you opened from the deck (its key, the Inbox, the recent panes, another deck's link) or selected in a Rex
+ * (on any Mac: the session's selection moved to it) counts as seen if it had finished: you chose to look at it. Rex
+ * can't tell the deck which Mac's Rex is in front, so the front-app check alone missed panes looked at on another
+ * Mac. Returns whether it changed.
  */
 export function markOpened(block: BlockSnapshot | undefined, seen: SeenRecords): boolean {
   if (block?.status !== "done" || !block.since || seen[block.block_id] === block.since) return false;
@@ -542,6 +543,12 @@ export function focusSignature(view: RawView | null | undefined): string {
   if (!view) return "";
   const active = view.windows?.find((window) => window.window_id === view.active_window_id);
   return `${view.active_window_id ?? ""}|${active?.focused_block_id ?? ""}`;
+}
+
+/** The pane selected in a session: its active tab's focused pane, as every Rex app showing the session sets it. */
+export function selectedBlock(view: RawView | null | undefined): string | undefined {
+  if (!view) return undefined;
+  return view.windows?.find((window) => window.window_id === view.active_window_id)?.focused_block_id;
 }
 
 export function pathFromFileUrl(value: string | undefined): string | undefined {

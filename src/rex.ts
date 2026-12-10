@@ -17,6 +17,7 @@ import {
   markOpened,
   type RawSession,
   resolvePinRequest,
+  selectedBlock,
   type RexSnapshot,
   type SeenRecords,
   snapshotFromSessions
@@ -105,6 +106,8 @@ export class RexBridge {
   private rexInView = false;
   private frontTimer: NodeJS.Timeout | undefined;
   private frontCheckFailed = false;
+  /** The pane the selection last moved to, in any Rex; marked seen on the next rebuild if it had finished. */
+  private selected: string | undefined;
 
   constructor(private readonly log: { info: LogSink; error: LogSink }) {}
 
@@ -269,13 +272,18 @@ export class RexBridge {
     return session.blocks[message.block_id] ??= {};
   }
 
-  /** The session whose focus moved last is the one the user is driving. */
+  /**
+   * The session whose focus moved last is the one the user is driving, and the pane it moved to is one they chose
+   * to look at, in whichever Rex: seen if it had finished (`rebuild`).
+   */
   private trackFocus(session: RawSession): void {
     if (Array.isArray(session.blocks)) session.blocks = {};
     const next = focusSignature(session.view);
     const previous = this.focusSignatures.get(session.session_id);
     this.focusSignatures.set(session.session_id, next);
-    if (previous !== undefined && previous !== next) this.currentSessionId = session.session_id;
+    if (previous === undefined || previous === next) return;
+    this.currentSessionId = session.session_id;
+    this.selected = selectedBlock(session.view);
   }
 
   private setClients(clients: RawClient[] | undefined): void {
@@ -290,6 +298,10 @@ export class RexBridge {
       this.currentSessionId = attached ?? this.sessions.keys().next().value;
     }
     const snapshot = snapshotFromSessions(this.sessions.values(), this.currentSessionId);
+    if (this.selected) {
+      if (markOpened(snapshot.blocks.find((block) => block.block_id === this.selected), this.seen)) void this.saveSeen();
+      this.selected = undefined;
+    }
     const seen = applySeen(snapshot, this.seen, this.rexInView);
     if (seen.changed) void this.saveSeen();
     this.watchFront(seen.waiting);

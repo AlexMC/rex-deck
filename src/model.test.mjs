@@ -23,6 +23,7 @@ import {
   RecentBlockHistory,
   resolvePin,
   resolvePinRequest,
+  selectedBlock,
   slotForCoordinates,
   snapshotFromSessions,
   statusFromRecords,
@@ -244,14 +245,18 @@ test("pins follow block IDs and fall back to a unique label", () => {
   assert.equal(resolvePinRequest({ blockId: "block:missing", requestedAt: "2026-12-06T12:00:00Z" }, snapshot), undefined);
 });
 
-test("focus signatures change when the active tab or its focused pane changes", () => {
+test("focus signatures and the selected pane follow the active tab and its focused pane", () => {
   const moved = structuredClone(devSession.view);
   assert.equal(focusSignature(devSession.view), "window:deck|block:logs");
+  assert.equal(selectedBlock(devSession.view), "block:logs");
   moved.windows[1].focused_block_id = "block:agent";
   assert.notEqual(focusSignature(moved), focusSignature(devSession.view));
+  assert.equal(selectedBlock(moved), "block:agent");
   moved.active_window_id = "window:ignite";
   assert.equal(focusSignature(moved), "window:ignite|block:ignite");
+  assert.equal(selectedBlock(moved), "block:ignite", "another tab selected: its focused pane");
   assert.equal(focusSignature(null), "");
+  assert.equal(selectedBlock(null), undefined);
 });
 
 test("agents get Escape to interrupt, everything else Ctrl+C", () => {
