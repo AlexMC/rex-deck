@@ -14,6 +14,7 @@ import {
   type BlockSnapshot,
   focusSignature,
   interruptKey,
+  markOpened,
   type RawSession,
   resolvePinRequest,
   type RexSnapshot,
@@ -132,16 +133,23 @@ export class RexBridge {
     const block = this.block(blockId);
     // Sets which pane the tab focuses. Rex.app keeps its own selected tab and doesn't follow this.
     await this.command(["focus", "-s", block.session_id, blockId]);
-    let refusal: RemoteControlOffError | undefined;
-    const client = this.localAppClient();
-    if (client) {
+    if (markOpened(block, this.seen)) void this.saveSeen();
+    // Every Rex app shows the pane: the deck can be a panel on another Mac (Pocket Deck), whose own Rex connects to
+    // this server, and Stream Deck doesn't say which Mac a press came from. This Mac's app first. One that refuses
+    // (Remote Control off) is skipped; only when none accepts is that the deck's error.
+    const apps = [...this.appClients].sort((left, right) => Number(right === this.localAppClient()) - Number(left === this.localAppClient()));
+    let refusals = 0;
+    for (const client of apps) {
       try {
         await this.command(["-C", client.client_id, "do", "session.select", `session_id=${block.session_id}`, `window_id=${block.window_id}`]);
       } catch (error) {
-        if (!/not accepting actions/i.test(String(error))) throw error;
-        refusal = new RemoteControlOffError();
+        if (/not accepting actions/i.test(String(error))) refusals += 1;
+        // This Mac's app failing otherwise is the deck's error; an app on another Mac is only logged.
+        else if (client === this.localAppClient()) throw error;
+        else this.log.error(`Couldn't show the pane in the Rex app on another Mac: ${String(error)}`);
       }
     }
+    const refusal = apps.length && refusals === apps.length ? new RemoteControlOffError() : undefined;
     this.currentSessionId = block.session_id;
     this.rebuild();
     if (raiseApp && process.platform === "darwin") {

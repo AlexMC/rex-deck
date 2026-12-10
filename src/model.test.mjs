@@ -15,6 +15,7 @@ import {
   interruptKey,
   LIVE_PAGE,
   liveBlocks,
+  markOpened,
   navigatePages,
   normalizeSettings,
   pageSlots,
@@ -135,12 +136,13 @@ test("titles lose agent spinners and glyphs but keep their words", () => {
   assert.equal(pathFromFileUrl(undefined), undefined);
 });
 
-test("identity prefers user labels, then a single-pane tab, then the title", () => {
+test("a pane is named by its tab group, then by its own label or title", () => {
   const snapshot = snapshotFromSessions([devSession], "session:dev");
   const [ignite, agent, logs, named] = snapshot.blocks;
   assert.deepEqual(blockIdentity(ignite, snapshot, "x"), { primary: "ignite", context: "STATUS: Recap workouts project status" });
-  assert.deepEqual(blockIdentity(agent, snapshot, "x"), { primary: "Build deck", context: "rex-deck" });
-  assert.deepEqual(blockIdentity(logs, snapshot, "x"), { primary: "tail -f app.log", context: "rex-deck" });
+  // Two panes in the "rex-deck" group: both named by it, told apart by their label and their title.
+  assert.deepEqual(blockIdentity(agent, snapshot, "x"), { primary: "rex-deck", context: "Build deck" });
+  assert.deepEqual(blockIdentity(logs, snapshot, "x"), { primary: "rex-deck", context: "tail -f app.log" });
   assert.deepEqual(blockIdentity(named, snapshot, "x"), { primary: "tests" });
   assert.deepEqual(blockIdentity(undefined, snapshot, "fallback"), { primary: "fallback" });
 
@@ -183,6 +185,20 @@ test("a finished pane turns idle once you have looked at it, until it finishes a
   applySeen(again, seen, true);
   assert.deepEqual(again.blocks.map((item) => item.status), ["done", "done"], "a new done record needs a new look");
   assert.equal(statusFromRecords([{ state: "done", updated_at: "t9" }]).since, "t9");
+});
+
+test("a finished pane you open from the deck is seen, wherever Rex is showing it", () => {
+  const block = (block_id, status, since) => ({ block_id, session_id: "s", window_id: "w", status, since, focused: false });
+  const seen = {};
+  assert.equal(markOpened(block("block:a", "done", "t1"), seen), true);
+  assert.deepEqual(seen, { "block:a": "t1" });
+  assert.equal(markOpened(block("block:a", "done", "t1"), seen), false, "already seen");
+  assert.equal(markOpened(block("block:w", "working", "t1"), seen), false, "only a finished pane can be seen");
+  assert.equal(markOpened(undefined, seen), false);
+  // Seen though Rex isn't in front on this Mac: the next snapshot shows it idle.
+  const later = { sessions: [], windows: [], blocks: [block("block:a", "done", "t1")] };
+  applySeen(later, seen, false);
+  assert.equal(later.blocks[0].status, "idle");
 });
 
 test("the Live page fills its keys with the most urgent agents, then recent idle ones", () => {

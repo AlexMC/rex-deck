@@ -17,7 +17,7 @@ npm run install-plugin
 
 This builds the plugin, links it into Stream Deck, restarts it, and offers the **Rex Deck+** profile for import on the first run (`sh scripts/install.sh --profile` offers it again). It also adds one line to `~/.config/rex/init.lua` that loads `rex/streamdeck.lua`, which puts **Pin Pane to Stream Deck** in Rex's command palette.
 
-**Turn on Remote Control** in Rex (Settings → General). Rex.app keeps its own selected tab, so the deck asks the app to show a pane through a client action, and Rex only accepts those with Remote Control on. Without it, keys show "REMOTE CONTROL OFF".
+**Turn on Remote Control** in Rex (Settings → General). Rex.app keeps its own selected tab, so the deck asks the app to show a pane through a client action, and Rex only accepts those with Remote Control on. Every Rex app connected to your Rex server is asked, so a Rex on another Mac (where you use the deck through Pocket Deck) shows the pane too; turn Remote Control on there as well. Keys show "REMOTE CONTROL OFF" only when no app accepts.
 
 ## Use
 
@@ -44,11 +44,11 @@ To move between Rex Deck+ and your other Stream Deck profiles, put the **Open Re
 
 Each thread key is a small arcade cabinet: the bar on top names the program in the pane (OMP, CLAUDE-CODE), under it the pane's name, a pixel picture and word for its state, and the last thing the agent said. The frame's color is what the program reports through Rex's [Program Status Protocol](https://www.superlogical.com/rex/docs/build/program-status): blue with a running dino for working, yellow for NEEDS YOU, green for DONE, red for FAILED, grey for IDLE, and dim grey SHELL for a terminal that reports nothing. Agents such as Claude Code and omp report this on their own.
 
-Rex keeps a pane "finished" until you type in it. The deck counts it as seen once it is the selected pane while Rex is the front app on an unlocked screen, and shows it as idle from then on, until it finishes again. A pane that finishes while selected in a Rex you aren't looking at (another Space, another app in front, the screen locked) stays finished until you come back to it. What it has seen is kept in `~/.local/state/rex-deck/seen.json`.
+Rex keeps a pane "finished" until you type in it. The deck counts it as seen once it is the selected pane while Rex is the front app on an unlocked screen, or once you open it from the deck (its key, the Inbox, the recent panes, or another deck's link), wherever you pressed: a panel on another Mac counts too, since Rex can't tell the deck which Mac's Rex is in front. It shows it as idle from then on, until it finishes again. A pane that finishes while selected in a Rex you aren't looking at (another Space, another app in front, the screen locked) stays finished until you come back to it or open it. What it has seen is kept in `~/.local/state/rex-deck/seen.json`.
 
 Continue, Status, and Verify type a prompt into the pane and press Return. Stop sends Escape to coding agents, which interrupts them, and Ctrl+C to anything else.
 
-A key shows the pane's tab name when the tab holds only that pane, otherwise its label or title. Emoji are dropped because the deck's font can't draw them.
+A key names its pane by the tab group it's in, the name you gave that tab in Rex; panes in a group with no name of its own go by their label, else their title. When a pane isn't the only one in its group, the line under the picture says which it is (its label or title) until the agent says something. Emoji are dropped because the deck's font can't draw them.
 
 ## Other decks
 

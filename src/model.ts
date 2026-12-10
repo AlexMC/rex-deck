@@ -344,7 +344,8 @@ export type SeenRecords = Record<string, string>;
  * Rex keeps a "done" record until you type in its pane. The deck counts a finished pane as seen once it is the
  * selected pane while Rex is in view (`inView`: Rex is the front app), and shows it as idle from then on. A pane
  * that finishes while selected in a Rex you aren't looking at stays finished. `waiting` reports such a pane, so
- * the caller knows to watch for Rex coming into view.
+ * the caller knows to watch for Rex coming into view. Opening a pane from the deck counts as seeing it too
+ * (`markOpened`).
  */
 export function applySeen(snapshot: RexSnapshot, seen: SeenRecords, inView: boolean): { changed: boolean; waiting: boolean } {
   let changed = false;
@@ -368,6 +369,17 @@ export function applySeen(snapshot: RexSnapshot, seen: SeenRecords, inView: bool
     if (seen[block.block_id] === block.since) block.status = "idle";
   }
   return { changed, waiting };
+}
+
+/**
+ * A pane you opened from the deck (its key, the Inbox, the recent panes, another deck's link) counts as seen if it
+ * had finished: you chose to look at it, on whichever Mac you pressed. Rex can't tell the deck which Mac's Rex is in
+ * front, so the front-app check alone missed panes opened from a panel on another Mac. Returns whether it changed.
+ */
+export function markOpened(block: BlockSnapshot | undefined, seen: SeenRecords): boolean {
+  if (block?.status !== "done" || !block.since || seen[block.block_id] === block.since) return false;
+  seen[block.block_id] = block.since;
+  return true;
 }
 
 /** Blocks that wait on the user: blocked first, then failed, then finished and not yet looked at (see applySeen). */
@@ -421,14 +433,15 @@ export function blockIdentity(block: BlockSnapshot | undefined, snapshot: RexSna
   const window = snapshot?.windows.find((item) => item.window_id === block.window_id);
   const session = snapshot?.sessions.find((item) => item.session_id === block.session_id);
   const windowLabel = cleanLabel(window?.label);
-  const sharesWindow = (snapshot?.blocks.filter((item) => item.window_id === block.window_id).length ?? 0) > 1;
   const repo = block.cwd?.replace(/[\\/]+$/, "").split(/[\\/]/).pop();
-  // A tab holding one terminal is named by its tab; split panes need their own label.
-  const primary = firstDistinct(block.label, sharesWindow ? undefined : windowLabel, block.title, windowLabel, repo, fallback) || fallback;
+  // You name a tab group (a Rex window) for the work in it, so that names its panes; without one, a pane's own
+  // label, its title, then its folder.
+  const primary = firstDistinct(windowLabel, block.label, block.title, repo, fallback) || fallback;
+  // Which pane in the group it is: its label, else its title.
+  const pane = [block.label, cleanLabel(block.title)].find((value) => value && value !== primary);
   const sessionLabel = (snapshot?.sessions.length ?? 0) > 1 ? cleanLabel(session?.label) : undefined;
-  const parts = [sessionLabel, windowLabel].filter((value, index, values) => value && value !== primary && values.indexOf(value) === index);
-  const context = parts.length ? parts.join(" › ") : block.title !== primary ? cleanLabel(block.title) : undefined;
-  return { primary, ...(context ? { context } : {}) };
+  const parts = [sessionLabel, pane].filter((value, index, values) => value && value !== primary && values.indexOf(value) === index);
+  return { primary, ...(parts.length ? { context: parts.join(" › ") } : {}) };
 }
 
 export function resolvePin(pin: Pin | null, snapshot: RexSnapshot | null): BlockSnapshot | undefined {
