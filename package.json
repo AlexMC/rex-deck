@@ -11,6 +11,7 @@
     "icons": "sh scripts/icons.sh",
     "profile": "sh scripts/package-profile.sh",
     "validate": "streamdeck validate me.alexcarvalho.rexdeck.sdPlugin",
+    "pack": "rollup -c && sh scripts/package-profile.sh && streamdeck pack me.alexcarvalho.rexdeck.sdPlugin --output dist --force",
     "install-plugin": "sh scripts/install.sh"
   },
   "dependencies": {

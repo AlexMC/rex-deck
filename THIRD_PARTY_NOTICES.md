@@ -2,7 +2,7 @@
 
 ## herdr-streamdeck
 
-Rex Deck started as a port of [herdr-streamdeck](https://github.com/Pimpmuckl/herdr-streamdeck) by Jonathan Liebig and contributors, under the MIT License (see `LICENSE`). Its deck layout, key and touch-strip rendering, and interaction model carry over; the Herdr connection was replaced with Rex's.
+Rex Deck started as a port of herdr-streamdeck by Jonathan Liebig and contributors, under the MIT License (see `LICENSE`); its repository, once at github.com/Pimpmuckl/herdr-streamdeck, is no longer public. Its deck layout, key and touch-strip rendering, and interaction model carry over; the Herdr connection was replaced with Rex's.
 
 ## herdr-deck
 

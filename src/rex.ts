@@ -1,6 +1,6 @@
 import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -59,7 +59,12 @@ const installedRexPath = (() => {
     return "";
   }
 })();
-const rexPath = process.env.REX_PATH || installedRexPath || "rex";
+/**
+ * Stream Deck starts plugins without your shell's PATH, and Rex puts `rex` on PATH only in the terminals it opens, so
+ * a plugin installed from a release (with no rex-path.txt from scripts/install.sh) looks where Rex installs its server.
+ */
+const serverRexPath = join(homedir(), "Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex");
+const rexPath = process.env.REX_PATH || installedRexPath || (existsSync(serverRexPath) ? serverRexPath : "rex");
 const bridgeScript = fileURLToPath(new URL("../bridge/rex-bridge.lua", import.meta.url));
 
 const stateDirectory = join(process.env.XDG_STATE_HOME || join(homedir(), ".local", "state"), "rex-deck");

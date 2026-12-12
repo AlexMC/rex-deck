@@ -9,11 +9,19 @@
   "Icon": "imgs/plugin-icon",
   "CodePath": "bin/plugin.js",
   "SDKVersion": 3,
-  "Software": { "MinimumVersion": "7.1" },
+  "Software": {
+    "MinimumVersion": "7.1"
+  },
   "OS": [
-    { "Platform": "mac", "MinimumVersion": "13" }
+    {
+      "Platform": "mac",
+      "MinimumVersion": "13"
+    }
   ],
-  "Nodejs": { "Version": "24", "Debug": "enabled" },
+  "Nodejs": {
+    "Version": "24",
+    "Debug": "enabled"
+  },
   "UUID": "me.alexcarvalho.rexdeck",
   "URL": "https://www.superlogical.com/rex",
   "Profiles": [
@@ -31,81 +39,145 @@
       "UUID": "me.alexcarvalho.rexdeck.pin",
       "Icon": "imgs/action-icon",
       "Tooltip": "Press to focus. Press an empty slot to pin the focused pane. Hold to unpin.",
-      "Controllers": ["Keypad"],
+      "Controllers": [
+        "Keypad"
+      ],
       "PropertyInspectorPath": "focus-feedback.html",
       "UserTitleEnabled": false,
-      "States": [{ "Image": "imgs/key", "TitleAlignment": "middle" }]
+      "States": [
+        {
+          "Image": "imgs/key",
+          "TitleAlignment": "middle"
+        }
+      ]
     },
     {
       "Name": "Inbox",
       "UUID": "me.alexcarvalho.rexdeck.attention",
       "Icon": "imgs/action-icon",
       "Tooltip": "Jump to the next Rex pane that is blocked, failed, or finished.",
-      "Controllers": ["Keypad"],
+      "Controllers": [
+        "Keypad"
+      ],
       "UserTitleEnabled": false,
-      "States": [{ "Image": "imgs/key", "TitleAlignment": "middle" }]
+      "States": [
+        {
+          "Image": "imgs/key",
+          "TitleAlignment": "middle"
+        }
+      ]
     },
     {
       "Name": "Open Rex Deck",
       "UUID": "me.alexcarvalho.rexdeck.open",
       "Icon": "imgs/action-icon",
       "Tooltip": "Put this on another profile: it shows the Inbox count and opens Rex Deck+. Hold dial 1 there to come back.",
-      "Controllers": ["Keypad"],
+      "Controllers": [
+        "Keypad"
+      ],
       "UserTitleEnabled": false,
-      "States": [{ "Image": "imgs/key", "TitleAlignment": "middle" }]
+      "States": [
+        {
+          "Image": "imgs/key",
+          "TitleAlignment": "middle"
+        }
+      ]
     },
     {
       "Name": "Actions",
       "UUID": "me.alexcarvalho.rexdeck.command",
       "Icon": "imgs/action-icon",
       "Tooltip": "Open one-shot actions for the focused Rex pane.",
-      "Controllers": ["Keypad"],
+      "Controllers": [
+        "Keypad"
+      ],
       "UserTitleEnabled": false,
-      "States": [{ "Image": "imgs/key", "TitleAlignment": "middle" }]
+      "States": [
+        {
+          "Image": "imgs/key",
+          "TitleAlignment": "middle"
+        }
+      ]
     },
     {
       "Name": "Navigation",
       "UUID": "me.alexcarvalho.rexdeck.pages",
       "Icon": "imgs/action-icon",
-      "Controllers": ["Encoder"],
+      "Controllers": [
+        "Encoder"
+      ],
       "Encoder": {
         "layout": "$A0",
-        "TriggerDescription": { "Rotate": "Pages", "Push": "Page one; hold: go back" }
+        "TriggerDescription": {
+          "Rotate": "Pages",
+          "Push": "Page one; hold: go back"
+        }
       },
-      "States": [{ "Image": "imgs/key" }]
+      "States": [
+        {
+          "Image": "imgs/key"
+        }
+      ]
     },
     {
       "Name": "Inbox Dial",
       "UUID": "me.alexcarvalho.rexdeck.attention-dial",
       "Icon": "imgs/action-icon",
-      "Controllers": ["Encoder"],
+      "Controllers": [
+        "Encoder"
+      ],
       "Encoder": {
         "layout": "$A0",
-        "TriggerDescription": { "Push": "Open Inbox item" }
+        "TriggerDescription": {
+          "Push": "Open Inbox item"
+        }
       },
-      "States": [{ "Image": "imgs/key" }]
+      "States": [
+        {
+          "Image": "imgs/key"
+        }
+      ]
     },
     {
       "Name": "Recent Threads",
       "UUID": "me.alexcarvalho.rexdeck.thread",
       "Icon": "imgs/action-icon",
-      "Controllers": ["Encoder"],
+      "Controllers": [
+        "Encoder"
+      ],
       "Encoder": {
         "layout": "$A0",
-        "TriggerDescription": { "Rotate": "Recent", "Push": "Focus pane" }
+        "TriggerDescription": {
+          "Rotate": "Recent",
+          "Push": "Focus pane"
+        }
       },
-      "States": [{ "Image": "imgs/key" }]
+      "States": [
+        {
+          "Image": "imgs/key"
+        }
+      ]
     },
     {
       "Name": "Settings",
       "UUID": "me.alexcarvalho.rexdeck.answer",
       "Icon": "imgs/action-icon",
-      "Controllers": ["Encoder"],
+      "Controllers": [
+        "Encoder"
+      ],
       "Encoder": {
         "layout": "$A0",
-        "TriggerDescription": { "Rotate": "Settings", "Push": "Open, edit, finish", "Touch": "Wake the dino" }
+        "TriggerDescription": {
+          "Rotate": "Settings",
+          "Push": "Open, edit, finish",
+          "Touch": "Wake the dino"
+        }
       },
-      "States": [{ "Image": "imgs/key" }]
+      "States": [
+        {
+          "Image": "imgs/key"
+        }
+      ]
     }
   ]
 }

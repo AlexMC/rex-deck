@@ -2,20 +2,33 @@
 
 A Stream Deck+ panel for the agents running in [Rex](https://www.superlogical.com/rex). Pin panes to keys, see what each one is doing, jump to whatever needs you, and send common prompts without touching the keyboard.
 
-It is a port of [herdr-streamdeck](https://github.com/Pimpmuckl/herdr-streamdeck) to Rex: same layout, same keys, same dials, drawn in an 8-bit arcade style.
+It is a port of herdr-streamdeck to Rex: same layout, same keys, same dials, drawn in an 8-bit arcade style.
 
 ![Rex Deck on a Stream Deck+: six agents, the Inbox, and the Actions key](artifacts/preview/home.png)
 
 ## Install
 
-Needs macOS, Rex with its `rex` CLI on `PATH`, the Stream Deck app 7.1+, a Stream Deck+, and Node.js 20+.
+Needs macOS, Rex, the Stream Deck app 7.1+ and a Stream Deck+.
+
+1. Download `me.alexcarvalho.rexdeck.streamDeckPlugin` from the [latest release](https://github.com/AlexMC/rex-deck/releases/latest) and open it. Stream Deck installs the plugin and the **Rex Deck+** profile.
+2. To put **Pin Pane to Stream Deck** in Rex's command palette, save `streamdeck.lua` from the same release in `~/.config/rex/`, add this line to `~/.config/rex/init.lua`, and run `rex config reload`:
+
+   ```lua
+   dofile(os.getenv("HOME") .. "/.config/rex/streamdeck.lua")
+   ```
+
+### From source
+
+Also needs Node.js 20+, and the `rex` command on `PATH`.
 
 ```sh
 npm install
 npm run install-plugin
 ```
 
-This builds the plugin, links it into Stream Deck, restarts it, and offers the **Rex Deck+** profile for import on the first run (`sh scripts/install.sh --profile` offers it again). It also adds one line to `~/.config/rex/init.lua` that loads `rex/streamdeck.lua`, which puts **Pin Pane to Stream Deck** in Rex's command palette.
+This builds the plugin, links it into Stream Deck, restarts it, and offers the **Rex Deck+** profile for import on the first run (`sh scripts/install.sh --profile` offers it again). It also adds one line to `~/.config/rex/init.lua` that loads `rex/streamdeck.lua`.
+
+### Remote Control
 
 **Turn on Remote Control** in Rex (Settings → General). Rex.app keeps its own selected tab, so the deck asks the app to show a pane through a client action, and Rex only accepts those with Remote Control on. Every Rex app connected to your Rex server is asked, so a Rex on another Mac (where you use the deck through Pocket Deck) shows the pane too; turn Remote Control on there as well. Keys show "REMOTE CONTROL OFF" only when no app accepts.
 
@@ -58,7 +71,7 @@ Rex Deck also runs in Pocket Deck, a floating Stream Deck+ window for when the h
 
 ## How it talks to Rex
 
-The plugin runs `rex do me.alexcarvalho.rexdeck.sdPlugin/bridge/rex-bridge.lua --all`, a Lua script that prints one JSON line per change: session layouts, focus, and each terminal's status, title, and directory. Actions run the `rex` CLI: `focus`, `send`, `send-key`, `zoom`, and `do session.select` to switch the app's session.
+The plugin runs `rex do me.alexcarvalho.rexdeck.sdPlugin/bridge/rex-bridge.lua --all`, a Lua script that prints one JSON line per change: session layouts, focus, and each terminal's status, title, and directory. Actions run the `rex` CLI: `focus`, `send`, `send-key`, `zoom`, and `do session.select` to switch the app's session. Stream Deck starts plugins without your shell's `PATH`, so the plugin runs the `rex` that Rex's server installs, in `~/Library/Application Support/com.superlogical.rex/`; `npm run install-plugin` records the one on your `PATH` instead.
 
 ## Develop
 
@@ -66,6 +79,7 @@ The plugin runs `rex do me.alexcarvalho.rexdeck.sdPlugin/bridge/rex-bridge.lua -
 npm run check     # typecheck and tests
 npm run preview   # render artifacts/preview/*.svg and .png (needs rsvg-convert)
 npm run icons     # regenerate the dino icons (needs rsvg-convert)
+npm run pack      # build dist/me.alexcarvalho.rexdeck.streamDeckPlugin, as a release ships it
 npm run install-plugin
 ```
 
@@ -73,7 +87,7 @@ Logs are in `me.alexcarvalho.rexdeck.sdPlugin/logs/`.
 
 ## Credits
 
-Rex Deck is built on [herdr-streamdeck](https://github.com/Pimpmuckl/herdr-streamdeck) by Jonathan Liebig and contributors, a Stream Deck+ plugin for [Herdr](https://herdr.dev). Its layout, pinning, Inbox, Actions, settings dial, and touch-strip animations all come from that project; Rex Deck replaces the Herdr connection with Rex's, adds what Rex reports, and redraws the keys in its own arcade style. The port started from commit `f09c463`. The Live page, blinking blocked keys, seen-tracking for finished agents, and the Inbox counts follow ideas from [herdr-deck](https://github.com/Toxicalleh/herdr-deck) by Toxicalleh.
+Rex Deck is built on herdr-streamdeck by Jonathan Liebig and contributors (its repository is no longer public), a Stream Deck+ plugin for [Herdr](https://herdr.dev). Its layout, pinning, Inbox, Actions, settings dial, and touch-strip animations all come from that project; Rex Deck replaces the Herdr connection with Rex's, adds what Rex reports, and redraws the keys in its own arcade style. The port started from commit `f09c463`. The Live page, blinking blocked keys, seen-tracking for finished agents, and the Inbox counts follow ideas from [herdr-deck](https://github.com/Toxicalleh/herdr-deck) by Toxicalleh.
 
 Theme palettes come from Herdr, under Apache 2.0. Rex is made by [Superlogical](https://www.superlogical.com/rex); this project isn't affiliated with Superlogical or Herdr.
 
