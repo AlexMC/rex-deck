@@ -12,6 +12,14 @@ export default {
     sourcemap: watching
   },
   plugins: [
+    // The Lua bridge and the logo go into plugin.js as strings: files shipped in a Marketplace plugin are encrypted.
+    {
+      name: "text",
+      transform(code, id) {
+        if (!/\.(lua|svg)$/.test(id)) return null;
+        return { code: `export default ${JSON.stringify(code)};`, map: null };
+      }
+    },
     typescript(),
     nodeResolve({ browser: false, exportConditions: ["node"], preferBuiltins: true }),
     commonjs(),

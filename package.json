@@ -1,6 +1,6 @@
 {
   "name": "rex-deck",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -9,6 +9,7 @@
     "test": "tsc --target ES2022 --module NodeNext --moduleResolution NodeNext --strict --skipLibCheck --outDir .preview src/model.ts src/themes.ts src/render.ts && node --experimental-strip-types --test src/model.test.mjs",
     "preview": "tsc --target ES2022 --module NodeNext --moduleResolution NodeNext --strict --skipLibCheck --outDir .preview src/model.ts src/themes.ts src/render.ts && node scripts/render-preview.mjs",
     "icons": "sh scripts/icons.sh",
+    "marketplace": "tsc --target ES2022 --module NodeNext --moduleResolution NodeNext --strict --skipLibCheck --outDir .preview src/model.ts src/themes.ts src/render.ts && node scripts/render-marketplace.mjs",
     "profile": "sh scripts/package-profile.sh",
     "validate": "streamdeck validate me.alexcarvalho.rexdeck.sdPlugin",
     "pack": "rollup -c && sh scripts/package-profile.sh && streamdeck pack me.alexcarvalho.rexdeck.sdPlugin --output dist --force",

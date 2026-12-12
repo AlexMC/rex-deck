@@ -1,13 +1,14 @@
 import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as sleep } from "node:timers/promises";
-import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+
+import bridgeSource from "./rex-bridge.lua";
 
 import {
   applySeen,
@@ -65,11 +66,24 @@ const installedRexPath = (() => {
  */
 const serverRexPath = join(homedir(), "Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex");
 const rexPath = process.env.REX_PATH || installedRexPath || (existsSync(serverRexPath) ? serverRexPath : "rex");
-const bridgeScript = fileURLToPath(new URL("../bridge/rex-bridge.lua", import.meta.url));
 
 const stateDirectory = join(process.env.XDG_STATE_HOME || join(homedir(), ".local", "state"), "rex-deck");
 export const pinRequestPath = join(stateDirectory, "pin-request.json");
 const seenPath = join(stateDirectory, "seen.json");
+const bridgePath = join(stateDirectory, "rex-bridge.lua");
+
+/**
+ * `rex do` needs the bridge as a file, but files shipped in a Marketplace plugin are encrypted, so the script is bundled
+ * into plugin.js and written out before each start. The rename makes the write atomic: Stream Deck's copy of the plugin
+ * and Pocket Deck's may start together, and neither must hand rex a half-written script.
+ */
+function writeBridge(): string {
+  mkdirSync(stateDirectory, { recursive: true });
+  const temporary = `${bridgePath}.${process.pid}.tmp`;
+  writeFileSync(temporary, bridgeSource);
+  renameSync(temporary, bridgePath);
+  return bridgePath;
+}
 
 function loadSeen(): SeenRecords {
   try {
@@ -196,7 +210,7 @@ export class RexBridge {
   }
 
   private spawnBridge(): void {
-    const child = spawn(rexPath, ["do", bridgeScript, "--all"], { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+    const child = spawn(rexPath, ["do", writeBridge(), "--all"], { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
     this.child = child;
     createInterface({ input: child.stdout }).on("line", (line) => this.receive(line));
     createInterface({ input: child.stderr }).on("line", (line) => {

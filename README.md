@@ -71,7 +71,7 @@ Rex Deck also runs in Pocket Deck, a floating Stream Deck+ window for when the h
 
 ## How it talks to Rex
 
-The plugin runs `rex do me.alexcarvalho.rexdeck.sdPlugin/bridge/rex-bridge.lua --all`, a Lua script that prints one JSON line per change: session layouts, focus, and each terminal's status, title, and directory. Actions run the `rex` CLI: `focus`, `send`, `send-key`, `zoom`, and `do session.select` to switch the app's session. Stream Deck starts plugins without your shell's `PATH`, so the plugin runs the `rex` that Rex's server installs, in `~/Library/Application Support/com.superlogical.rex/`; `npm run install-plugin` records the one on your `PATH` instead.
+The plugin runs `rex do ~/.local/state/rex-deck/rex-bridge.lua --all`, a Lua script that prints one JSON line per change: session layouts, focus, and each terminal's status, title, and directory. The script's source is `src/rex-bridge.lua`; it's bundled into the plugin and written out before each start, because files shipped in a Marketplace plugin are encrypted and `rex` couldn't read them. Actions run the `rex` CLI: `focus`, `send`, `send-key`, `zoom`, and `do session.select` to switch the app's session. Stream Deck starts plugins without your shell's `PATH`, so the plugin runs the `rex` that Rex's server installs, in `~/Library/Application Support/com.superlogical.rex/`; `npm run install-plugin` records the one on your `PATH` instead.
 
 ## Develop
 
@@ -80,6 +80,7 @@ npm run check     # typecheck and tests
 npm run preview   # render artifacts/preview/*.svg and .png (needs rsvg-convert)
 npm run icons     # regenerate the dino icons (needs rsvg-convert)
 npm run pack      # build dist/me.alexcarvalho.rexdeck.streamDeckPlugin, as a release ships it
+npm run marketplace  # render the Marketplace listing's pictures into artifacts/marketplace/ (needs rsvg-convert)
 npm run install-plugin
 ```
 

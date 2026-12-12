@@ -15,9 +15,10 @@ import streamDeck, {
 import { AttentionBoard, AttentionPublisher, type BoardItem, type Level, openItem } from "deck-attention";
 // The SDK sends a property-inspector message only while its inspector shows; Pocket Deck's glances need the raw command.
 import { connection } from "../node_modules/@elgato/streamdeck/dist/plugin/connection.js";
-import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 
+// Bundled rather than read at runtime: files shipped in a Marketplace plugin are encrypted.
+import logoSvg from "../me.alexcarvalho.rexdeck.sdPlugin/imgs/rex_logo.svg";
 import {
   adjustMotionScale,
   adjustMotionSpeed,
@@ -79,7 +80,6 @@ const LCD_SETTINGS_TIMEOUT_MS = 15000;
 const KEY_ANIMATION_MS = 128;
 const DINO_ANIMATION_FRAMES = 26;
 const DINO_ANIMATION_MS = 96;
-const logoSvg = readFileSync(new URL("../imgs/rex_logo.svg", import.meta.url), "utf8");
 let cachedLogoColor = "";
 let cachedLogo = "";
 const rex = new RexBridge({
@@ -688,6 +688,7 @@ class PinnedThreadAction extends SingletonAction {
       await sleep(500);
     } catch (error) {
       streamDeck.logger.error(`Pinned thread hold failed: ${String(error)}`);
+      await action.showAlert();
       await renderKey(action, { label: "FAILED", detail: "LET GO", slot, danger: true });
     }
   }
@@ -1445,6 +1446,8 @@ async function showKeyError(
 ): Promise<void> {
   transientKeyFeedback.add(action.id);
   try {
+    // Stream Deck's own sign that an action failed, under the key's message saying why.
+    await action.showAlert();
     await renderKey(action, { label, detail, slot, danger: true });
     await sleep(700);
   } finally {
@@ -1471,6 +1474,7 @@ async function showKeySuccess(
 async function showDialError(action: DialAction, title: string, value: string, restore: () => Promise<void>): Promise<void> {
   transientDialFeedback.add(action.id);
   try {
+    await action.showAlert();
     await action.setFeedback({ "full-canvas": svgImage(dialSvg(title, value, theme, "red")) });
     await sleep(700);
   } finally {

@@ -1,9 +1,9 @@
 {
   "$schema": "https://schemas.elgato.com/streamdeck/plugins/manifest.json",
   "Name": "Rex Deck",
-  "Version": "0.1.0.0",
+  "Version": "0.2.0.0",
   "Author": "Alexandre Carvalho",
-  "Description": "Triage and drive the agents running in Rex from a Stream Deck+.",
+  "Description": "Triage and drive the agents running in Rex from a Stream Deck +.",
   "Category": "Rex Deck",
   "CategoryIcon": "imgs/category-icon",
   "Icon": "imgs/plugin-icon",
@@ -103,6 +103,7 @@
       "Name": "Navigation",
       "UUID": "me.alexcarvalho.rexdeck.pages",
       "Icon": "imgs/action-icon",
+      "Tooltip": "Turn to change the page, or to move through the open Inbox. Press for page 1; hold to go back to your previous profile.",
       "Controllers": [
         "Encoder"
       ],
@@ -123,6 +124,7 @@
       "Name": "Inbox Dial",
       "UUID": "me.alexcarvalho.rexdeck.attention-dial",
       "Icon": "imgs/action-icon",
+      "Tooltip": "Press to open the selected Inbox item: a Rex pane, or another deck's item in that deck.",
       "Controllers": [
         "Encoder"
       ],
@@ -142,6 +144,7 @@
       "Name": "Recent Threads",
       "UUID": "me.alexcarvalho.rexdeck.thread",
       "Icon": "imgs/action-icon",
+      "Tooltip": "Turn to preview recently focused panes; press to focus the one shown.",
       "Controllers": [
         "Encoder"
       ],
@@ -162,6 +165,7 @@
       "Name": "Settings",
       "UUID": "me.alexcarvalho.rexdeck.answer",
       "Icon": "imgs/action-icon",
+      "Tooltip": "Turn to browse the settings: animation, focus flash, theme, and bringing Rex to the front. Press to edit; hold to exit.",
       "Controllers": [
         "Encoder"
       ],

@@ -1,5 +1,6 @@
 #!/bin/sh
-# Regenerates the plugin's images from the pixel dino in scripts/dino-logo.mjs. Needs rsvg-convert.
+# Regenerates the plugin's images, and the Marketplace app icon, from the pixel dino in scripts/dino-logo.mjs.
+# Needs rsvg-convert.
 set -eu
 root=$(CDPATH= cd "$(dirname "$0")/.." && pwd)
 imgs="$root/me.alexcarvalho.rexdeck.sdPlugin/imgs"
@@ -18,8 +19,11 @@ cat > "$work/plugin-icon.svg" <<SVG
   <text x="72" y="132" font-family="Menlo" font-weight="700" font-size="22" fill="#cdd6f4" text-anchor="middle">rex</text>
 </svg>
 SVG
-rsvg-convert -w 72 -h 72 "$work/plugin-icon.svg" -o "$imgs/plugin-icon.png"
-rsvg-convert -w 144 -h 144 "$work/plugin-icon.svg" -o "$imgs/plugin-icon@2x.png"
+# Elgato's guidelines: a 256 px plugin icon with a 512 px high-DPI one, and a 288 px app icon for the Marketplace listing.
+rsvg-convert -w 256 -h 256 "$work/plugin-icon.svg" -o "$imgs/plugin-icon.png"
+rsvg-convert -w 512 -h 512 "$work/plugin-icon.svg" -o "$imgs/plugin-icon@2x.png"
+mkdir -p "$root/artifacts/marketplace"
+rsvg-convert -w 288 -h 288 "$work/plugin-icon.svg" -o "$root/artifacts/marketplace/app-icon.png"
 rsvg-convert -w 28 -h 28 "$work/dino-white.svg" -o "$imgs/category-icon.png"
 rsvg-convert -w 56 -h 56 "$work/dino-white.svg" -o "$imgs/category-icon@2x.png"
 echo "Wrote icons to $imgs"
